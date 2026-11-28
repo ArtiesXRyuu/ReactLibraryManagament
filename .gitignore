@@ -1,0 +1,36 @@
+# Local environment files
+.env
+.env.*
+!.env.example
+.envrc
+!.envrc.example
+
+# Private configuration and credentials
+/secrets/
+**/secrets.local/
+*.secret
+*.secrets
+application-local.properties
+application-local.yml
+application-local.yaml
+application-secrets.properties
+application-secrets.yml
+application-secrets.yaml
+*.key
+*.pk8
+*.p8
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.private.pem
+*-key.pem
+key.pem
+private.pem
+privkey.pem
+id_rsa
+id_ed25519
+
+# Local security scan output
+/security-scan-output/
+.gitleaks-report.*
