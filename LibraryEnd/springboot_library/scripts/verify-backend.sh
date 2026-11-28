@@ -1,0 +1,194 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+
+offline=()
+case "${1:-}" in
+    "") ;;
+    --offline) offline=(-o); shift ;;
+    *) printf 'Usage: bash scripts/verify-backend.sh [--offline]\n' >&2; exit 2 ;;
+esac
+if (( $# )); then
+    printf 'Usage: bash scripts/verify-backend.sh [--offline]\n' >&2
+    exit 2
+fi
+: "${JAVA_HOME:?Set JAVA_HOME to a JDK 21 installation.}"
+java="$JAVA_HOME/bin/java"
+keytool="$JAVA_HOME/bin/keytool"
+maven=(bash ./mvnw)
+if [[ -n ${BACKEND_MAVEN_EXECUTABLE:-} ]]; then
+    maven=("$BACKEND_MAVEN_EXECUTABLE")
+fi
+maven_options=()
+if [[ -n ${BACKEND_MAVEN_REPOSITORY:-} ]]; then
+    maven_options+=("-Dmaven.repo.local=$BACKEND_MAVEN_REPOSITORY")
+fi
+
+work=$(mktemp -d)
+container=
+oidc_pid=
+app_pid=
+cleanup() {
+    local result=$?
+    trap - EXIT
+    for pid in "$app_pid" "$oidc_pid"; do
+        if [[ -n $pid ]]; then
+            kill "$pid" 2>/dev/null || true
+            wait "$pid" 2>/dev/null || true
+        fi
+    done
+    if [[ -n $container ]]; then
+        docker stop --time 10 "$container" >/dev/null 2>&1 || true
+        if ! docker rm -fv "$container" >/dev/null; then
+            printf 'Could not remove verification container %s.\n' "$container" >&2
+            result=1
+        fi
+    fi
+    if ! rm -r -- "$work"; then
+        result=1
+    fi
+    if (( result == 0 )); then
+        printf 'Temporary verification resources removed.\n'
+    fi
+    exit "$result"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+printf 'MYSQL_ROOT_PASSWORD=%s\nMYSQL_PASSWORD=%s\nMYSQL_USER=library_test\nMYSQL_DATABASE=library_jpa_test\n' \
+    "$(openssl rand -hex 24)" "$(openssl rand -hex 24)" > "$work/mysql.env"
+container=$(docker create --publish 127.0.0.1::3306 --env-file "$work/mysql.env" \
+    mysql@sha256:7dcddc01f13bab2f15cde676d44d01f61fc9f99fe7785e86196dfc07d358ae2b)
+docker start "$container" >/dev/null
+
+mysql() {
+    docker exec -i "$container" sh -c \
+        'MYSQL_PWD="$MYSQL_PASSWORD" mysql --connect-timeout=2 -h 127.0.0.1 -u "$MYSQL_USER" "$MYSQL_DATABASE" "$@"' \
+        mysql "$@"
+}
+deadline=$((SECONDS + 90))
+until mysql -N -e 'SELECT 1' >/dev/null 2>&1; do
+    if (( SECONDS >= deadline )); then
+        printf 'Disposable MySQL did not become ready.\n' >&2
+        exit 1
+    fi
+    sleep 1
+done
+awk '/^CREATE TABLE / { table = 1 } table { print } /^\) ENGINE=/ { table = 0 }' \
+    ../../mysql/React-Springboot-Add-Tables-Script-1.sql | mysql
+if [[ $(mysql -N -e 'SHOW TABLES') != $'book\ncheckout\nhistory\nmessages\nreview' ]]; then
+    printf 'Disposable MySQL schema is incomplete.\n' >&2
+    exit 1
+fi
+printf 'MySQL %s, five original table definitions loaded.\n' "$(mysql -N -e 'SELECT VERSION()')"
+
+openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=127.0.0.1 \
+    -addext subjectAltName=IP:127.0.0.1 -keyout "$work/issuer.key" -out "$work/issuer.crt" \
+    > "$work/certificate.log" 2>&1
+"$keytool" -importcert -noprompt -alias backend-test-issuer -file "$work/issuer.crt" \
+    -keystore "$work/trust.p12" -storepass changeit >/dev/null
+python3 scripts/oidc-test-fixture.py "$work/issuer.port" "$work/issuer.crt" "$work/issuer.key" \
+    > "$work/issuer.log" 2>&1 &
+oidc_pid=$!
+deadline=$((SECONDS + 15))
+while [[ ! -s $work/issuer.port ]] || ! curl --noproxy '*' --cacert "$work/issuer.crt" --max-time 2 \
+    -fsS "https://127.0.0.1:$(cat "$work/issuer.port")/.well-known/openid-configuration" >/dev/null 2>&1; do
+    if ! kill -0 "$oidc_pid" 2>/dev/null || (( SECONDS >= deadline )); then
+        printf 'Loopback HTTPS OIDC discovery did not become ready.\n' >&2
+        exit 1
+    fi
+    sleep 1
+done
+
+source "$work/mysql.env"
+port=$(docker port "$container" 3306/tcp | awk -F: '{print $NF}')
+jdbc_url="jdbc:mysql://127.0.0.1:$port/library_jpa_test?sslMode=REQUIRED"
+issuer="https://127.0.0.1:$(cat "$work/issuer.port")"
+# Clear inherited application configuration and JVM options. Trust the test certificate in the test JVMs only.
+isolated=(env -i "PATH=$PATH" "HOME=$HOME" "JAVA_HOME=$JAVA_HOME" MAVEN_SKIP_RC=1)
+trust=("-Djavax.net.ssl.trustStore=$work/trust.p12" -Djavax.net.ssl.trustStorePassword=changeit)
+"${isolated[@]}" "LIBRARY_JPA_TEST_URL=$jdbc_url" "LIBRARY_JPA_TEST_USERNAME=$MYSQL_USER" \
+    "LIBRARY_JPA_TEST_PASSWORD=$MYSQL_PASSWORD" "LIBRARY_TEST_OIDC_ISSUER=$issuer" "OKTA_OAUTH2_ISSUER=$issuer" \
+    "${maven[@]}" "${offline[@]}" -B -ntp "${maven_options[@]}" "-DargLine=\"${trust[0]}\" ${trust[1]}" clean verify
+
+jar=target/demo-0.0.1-SNAPSHOT.jar
+python3 - "$jar" <<'PY'
+import hashlib
+import sys
+import xml.etree.ElementTree as ET
+from pathlib import Path
+from zipfile import ZipFile
+
+expected = {"com.example.demo.DemoApplicationTests": 1,
+            "com.example.LibraryEnd.config.RequiredDataSourceConfigurationTests": 6,
+            "com.example.LibraryEnd.repository.MySqlPersistenceTests": 3}
+for suite, minimum in expected.items():
+    report = ET.parse(f"target/surefire-reports/TEST-{suite}.xml").getroot()
+    if int(report.attrib["tests"]) < minimum or any(int(report.attrib[key]) for key in ("errors", "failures", "skipped")):
+        sys.exit(f"Required suite did not pass in full: {suite}")
+
+artifact = Path(sys.argv[1])
+with ZipFile(artifact) as package:
+    manifest = package.read("META-INF/MANIFEST.MF").decode()
+    required = {
+        "org/springframework/boot/loader/launch/JarLauncher.class",
+        "BOOT-INF/classes/com/example/LibraryEnd/LibraryEndApplication.class",
+        "BOOT-INF/classes/com/example/LibraryEnd/config/RequiredDataSourceConfiguration.class",
+        "META-INF/spring.factories",
+    }
+    if (not required.issubset(package.namelist()) or not any(name.startswith("BOOT-INF/lib/") for name in package.namelist())
+            or b"com.example.LibraryEnd.config.RequiredDataSourceConfiguration" not in package.read("META-INF/spring.factories")
+            or "Start-Class: com.example.LibraryEnd.LibraryEndApplication" not in manifest
+            or "Main-Class: org.springframework.boot.loader.launch.JarLauncher" not in manifest):
+        sys.exit("Executable Spring Boot JAR verification failed")
+with artifact.open("rb") as stream:
+    digest = hashlib.file_digest(stream, "sha256").hexdigest()
+print(f"Verified executable JAR: {artifact}, {artifact.stat().st_size} bytes, SHA-256 {digest}")
+PY
+
+"${isolated[@]}" "OKTA_OAUTH2_ISSUER=$issuer" python3 - "$java" "${trust[@]}" -jar "$jar" <<'PYTHON'
+import subprocess
+import sys
+
+result = subprocess.run(sys.argv[1:], capture_output=True, text=True, timeout=25)
+expected = ("Missing or unresolved database configuration: "
+            "SPRING_DATASOURCE_URL, SPRING_DATASOURCE_USERNAME, SPRING_DATASOURCE_PASSWORD.")
+log = result.stdout + result.stderr
+if result.returncode != 1 or expected not in log or "HikariPool-1 - Starting" in log:
+    sys.exit("Executable JAR did not reject missing datasource settings as expected")
+print("Executable JAR rejected missing datasource settings before opening a pool (exit 1).")
+PYTHON
+
+"${isolated[@]}" "SPRING_DATASOURCE_URL=$jdbc_url" "SPRING_DATASOURCE_USERNAME=$MYSQL_USER" \
+    "SPRING_DATASOURCE_PASSWORD=$MYSQL_PASSWORD" SPRING_JPA_HIBERNATE_DDLAUTO=validate \
+    "OKTA_OAUTH2_ISSUER=$issuer" SERVER_ADDRESS=127.0.0.1 SERVER_PORT=0 \
+    "$java" "${trust[@]}" -jar "$jar" > "$work/backend.log" 2>&1 &
+app_pid=$!
+deadline=$((SECONDS + 45))
+until grep -q 'Started LibraryEndApplication' "$work/backend.log"; do
+    if ! kill -0 "$app_pid" 2>/dev/null || (( SECONDS >= deadline )); then
+        printf 'Executable JAR startup failed or timed out.\n' >&2
+        grep -E 'APPLICATION FAILED|Caused by:|Error starting ApplicationContext' "$work/backend.log" \
+            | sed -E 's/(jdbc:mysql:\/\/)[^[:space:]]+/\1[redacted]/g' >&2 || true
+        exit 1
+    fi
+    sleep 1
+done
+grep 'Found 5 JPA repository interfaces' "$work/backend.log"
+grep 'Initialized JPA EntityManagerFactory' "$work/backend.log"
+grep 'HikariPool-1 - Added connection' "$work/backend.log"
+http_port=$(sed -nE 's/^.*Tomcat started on port ([0-9]+).*$/\1/p' "$work/backend.log")
+status=$(curl --noproxy '*' -sS --max-time 5 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$http_port/api/books")
+printf 'Executable JAR anonymous GET /api/books: HTTP %s\n' "$status"
+[[ $status == 401 ]]
+kill "$app_pid"
+if wait "$app_pid"; then
+    shutdown_status=0
+else
+    shutdown_status=$?
+fi
+app_pid=
+[[ $shutdown_status == 0 || $shutdown_status == 143 ]]
+grep 'HikariPool-1 - Shutdown completed' "$work/backend.log"

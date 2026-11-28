@@ -38,6 +38,8 @@ The current schema allows nullable fields and has no foreign keys or active-loan
 
 ## Validation procedure
 
+The complete startup and verification workflow is documented in [Backend verification](../testing/backend-verification.md). That workflow replaces the manual Stage 03.2 fixture setup for a full build.
+
 The MySQL test class is opt-in for a disposable loopback database named `library_jpa_test`. Set `LIBRARY_JPA_TEST_URL`, `LIBRARY_JPA_TEST_USERNAME`, and `LIBRARY_JPA_TEST_PASSWORD` through the shell using synthetic credentials. Load only the original `CREATE TABLE` statements into the empty database. The development seed rows are unnecessary and can contain email-shaped values. The test slice uses Hibernate's `validate` mode and rolls back its synthetic writes. Run these commands from `LibraryEnd/springboot_library`.
 
 ```bash
