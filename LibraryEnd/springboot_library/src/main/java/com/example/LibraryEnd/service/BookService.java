@@ -7,7 +7,6 @@ import com.example.LibraryEnd.entity.Book;
 import com.example.LibraryEnd.entity.Checkout;
 import com.example.LibraryEnd.entity.History;
 import com.example.LibraryEnd.responsemodels.ShelfCurrentLoansResponse;
-import com.example.LibraryEnd.personel.User;
 
 
 import org.springframework.stereotype.Service;

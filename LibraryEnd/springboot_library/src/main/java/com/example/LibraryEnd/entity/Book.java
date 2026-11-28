@@ -33,7 +33,8 @@ public class Book {
     @Column(name = "category")
     private String category;
 
-    @Column(name = "img")
+    @Convert(converter = BookImageTextConverter.class)
+    @Column(name = "img", columnDefinition = "MEDIUMBLOB")
     private String img;
 
 

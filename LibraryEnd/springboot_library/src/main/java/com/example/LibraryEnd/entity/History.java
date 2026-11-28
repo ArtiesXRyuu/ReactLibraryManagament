@@ -1,21 +1,21 @@
 package com.example.LibraryEnd.entity;
-import com.example.LibraryEnd.personel.User;
 
-
-
+import jakarta.persistence.Column;
+import jakarta.persistence.Convert;
+import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
 import lombok.Data;
 
-import jakarta.persistence.*;
-
-
-
 @Entity
-@Table(name = "History")
+@Table(name = "history")
 @Data
-
 public class History {
 
-
+    protected History() {
+    }
 
     public History(String userEmail, String checkoutDate, String returnedDate, String title,
                    String author, String description, String img) {
@@ -28,34 +28,30 @@ public class History {
         this.img = img;
     }
 
-
     @Id
-    @GeneratedValue( strategy = GenerationType.IDENTITY)
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
     @Column(name = "id")
     private Long id;
 
-    @ManyToOne
-    @JoinColumn(name = "user_email", referencedColumnName = "email")
-    private User user;
-
-    @Column(name="user_email", insertable=false, updatable =false)
+    @Column(name = "user_email")
     private String userEmail;
 
-    @Column(name="checkout_date")
+    @Column(name = "checkout_date")
     private String checkoutDate;
 
-    @Column(name="returned_date")
+    @Column(name = "returned_date")
     private String returnedDate;
 
-    @Column(name="title")
+    @Column(name = "title")
     private String title;
 
-    @Column(name="author")
+    @Column(name = "author")
     private String author;
 
-    @Column(name="description")
+    @Column(name = "description")
     private String description;
 
-    @Column(name="img")
+    @Convert(converter = BookImageTextConverter.class)
+    @Column(name = "img", columnDefinition = "MEDIUMBLOB")
     private String img;
 }

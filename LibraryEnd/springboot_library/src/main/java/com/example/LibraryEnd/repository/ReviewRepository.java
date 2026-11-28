@@ -17,6 +17,6 @@ public interface ReviewRepository extends JpaRepository<Review, Long> {
     Review findByUserEmailAndBookId(String userEmail, Long bookId);
 
     @Modifying
-    @Query("delete from Review where book_id in :book_id")
+    @Query("delete from Review review where review.bookId = :book_id")
     void deleteAllByBookId(@Param("book_id") Long bookId);
 }
