@@ -221,6 +221,33 @@ class DemoApplicationTests {
     }
 
     @Test
+    void adminCannotDeleteABookWithLoansAndSnapshotsSurviveLaterDeletion() throws Exception {
+        Book book = book();
+        book.setCopiesAvailable(0);
+        books.save(book);
+        checkouts.save(new Checkout(SUBJECT_A, "2024-02-29", "2024-03-07", book.getId()));
+        var review = new Review();
+        review.setBookId(book.getId());
+        review.setUserEmail(SUBJECT_A);
+        review.setRating(4);
+        reviews.save(review);
+
+        String admin = access("fixture|admin", "admin");
+        String endpoint = "/api/admin/secure/delete/book?bookId=" + book.getId();
+        assertThat(call(endpoint, HttpMethod.DELETE, admin, null).getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(books.findById(book.getId())).isPresent();
+        assertThat(reviews.findByUserEmailAndBookId(SUBJECT_A, book.getId())).isNotNull();
+
+        String subject = access(SUBJECT_A, null);
+        assertThat(call("/api/books/secure/return?bookId=" + book.getId(), HttpMethod.PUT, subject, null).getStatusCode())
+                .isEqualTo(HttpStatus.OK);
+        assertThat(call(endpoint, HttpMethod.DELETE, admin, null).getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(books.findById(book.getId())).isEmpty();
+        assertThat(reviews.findByUserEmailAndBookId(SUBJECT_A, book.getId())).isNull();
+        assertThat(get(HISTORY, subject).getBody()).contains(BOOK_TITLE);
+    }
+
+    @Test
     void scopesPrivateHistoryAndMessagesToTheExactPrincipal() throws Exception {
         histories.save(new History(SUBJECT_A, "2026-10-01", "2026-10-03", "History A", "Test", "A", null));
         histories.save(new History(SUBJECT_B, "2026-10-01", "2026-10-03", "History B", "Test", "B", null));

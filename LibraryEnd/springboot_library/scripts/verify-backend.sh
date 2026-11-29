@@ -65,7 +65,7 @@ docker start "$container" >/dev/null
 
 mysql() {
     docker exec -i "$container" sh -c \
-        'MYSQL_PWD="$MYSQL_PASSWORD" mysql --connect-timeout=2 -h 127.0.0.1 -u "$MYSQL_USER" "$MYSQL_DATABASE" "$@"' \
+        'MYSQL_PWD="$MYSQL_PASSWORD" mysql --connect-timeout=2 -h 127.0.0.1 -u "$MYSQL_USER" --database="$MYSQL_DATABASE" "$@"' \
         mysql "$@"
 }
 deadline=$((SECONDS + 90))
@@ -76,13 +76,20 @@ until mysql -N -e 'SELECT 1' >/dev/null 2>&1; do
     fi
     sleep 1
 done
-awk '/^CREATE TABLE / { table = 1 } table { print } /^\) ENGINE=/ { table = 0 }' \
-    ../../mysql/React-Springboot-Add-Tables-Script-1.sql | mysql
-if [[ $(mysql -N -e 'SHOW TABLES') != $'book\ncheckout\nhistory\nmessages\nreview' ]]; then
-    printf 'Disposable MySQL schema is incomplete.\n' >&2
+if [[ -n $(mysql -N -e 'SHOW TABLES') ]]; then
+    printf 'Fresh test schema must be empty.\n' >&2
     exit 1
 fi
-printf 'MySQL %s, five original table definitions loaded.\n' "$(mysql -N -e 'SELECT VERSION()')"
+
+# Additional empty schemas are only accessible to the account in this disposable container.
+for schema in library_fresh_test library_legacy_test library_compare_test library_drift_test \
+    library_invalid_duplicate_test library_invalid_orphan_test library_invalid_inventory_test \
+    library_invalid_date_test library_invalid_incomplete_test library_invalid_late_test \
+    library_constraints_test library_indexes_test library_demo_test library_operator_source_test library_operator_test; do
+    printf "CREATE DATABASE %s; GRANT ALL ON %s.* TO 'library_test'@'%%';\n" "$schema" "$schema"
+done | docker exec -i "$container" sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -u root'
+printf 'MySQL %s, empty fixture schemas ready.\n' "$(mysql -N -e 'SELECT VERSION()')"
+
 
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=127.0.0.1 \
     -addext subjectAltName=IP:127.0.0.1 -keyout "$work/issuer.key" -out "$work/issuer.crt" \
@@ -126,7 +133,8 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from zipfile import ZipFile
 
-expected = {"com.example.demo.DemoApplicationTests": 27,
+expected = {"com.example.demo.DemoApplicationTests": 28,
+            "com.example.LibraryEnd.migration.MySqlMigrationTests": 12,
             "com.example.LibraryEnd.config.RequiredDataSourceConfigurationTests": 6,
             "com.example.LibraryEnd.repository.MySqlPersistenceTests": 3}
 for suite, minimum in expected.items():
@@ -152,6 +160,25 @@ with artifact.open("rb") as stream:
     digest = hashlib.file_digest(stream, "sha256").hexdigest()
 print(f"Verified executable JAR: {artifact}, {artifact.stat().st_size} bytes, SHA-256 {digest}")
 PY
+
+awk '/^CREATE TABLE / { table = 1 } table { print } /^\) ENGINE=/ { table = 0 }' \
+    ../../mysql/React-Springboot-Add-Tables-Script-1.sql | mysql --database=library_operator_source_test
+mysql --database=library_operator_source_test -e "INSERT INTO book (id,title,copies,copies_available,img) VALUES (1,'Backup sample',1,1,0xFF0042)"
+docker exec "$container" sh -c \
+    'MYSQL_PWD="$MYSQL_PASSWORD" mysqldump -u "$MYSQL_USER" --single-transaction --no-tablespaces --hex-blob --set-gtid-purged=OFF library_operator_source_test' \
+    > "$work/legacy-backup.sql"
+test -s "$work/legacy-backup.sql"
+mysql --database=library_operator_test < "$work/legacy-backup.sql"
+[[ $(mysql --database=library_operator_test -N -e 'SELECT CONCAT(title,":",HEX(img)) FROM book WHERE id=1') == 'Backup sample:FF0042' ]]
+printf 'Disposable legacy backup restored with matching sample bytes.\n'
+operator=("${isolated[@]}" "SPRING_DATASOURCE_URL=${jdbc_url/library_jpa_test/library_operator_test}"
+    "SPRING_DATASOURCE_USERNAME=$MYSQL_USER" "SPRING_DATASOURCE_PASSWORD=$MYSQL_PASSWORD"
+    "$java" -Dloader.main=com.example.LibraryEnd.migration.LegacyBaseline -cp "$jar"
+    org.springframework.boot.loader.launch.PropertiesLauncher)
+"${operator[@]}" --check
+[[ $(mysql --database=library_operator_test -N -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='flyway_schema_history'") == 0 ]]
+"${operator[@]}" --approve-baseline-after-backup
+[[ $(mysql --database=library_operator_test -N -e 'SELECT CONCAT(version,":",type) FROM flyway_schema_history') == 1:BASELINE ]]
 
 "${isolated[@]}" "OKTA_OAUTH2_ISSUER=$issuer" python3 - "$java" "${trust[@]}" -jar "$jar" <<'PYTHON'
 import subprocess
@@ -181,6 +208,10 @@ until grep -q 'Started LibraryEndApplication' "$work/backend.log"; do
     fi
     sleep 1
 done
+migration_history=$(mysql -N -e "SELECT GROUP_CONCAT(version ORDER BY installed_rank) FROM flyway_schema_history WHERE success=1 AND version IS NOT NULL")
+[[ $migration_history == 1,2,3,4 ]]
+printf 'Flyway successful versions: %s\n' "$migration_history"
+grep 'No migration necessary' "$work/backend.log"
 grep 'Found 5 JPA repository interfaces' "$work/backend.log"
 grep 'Initialized JPA EntityManagerFactory' "$work/backend.log"
 grep 'HikariPool-1 - Added connection' "$work/backend.log"

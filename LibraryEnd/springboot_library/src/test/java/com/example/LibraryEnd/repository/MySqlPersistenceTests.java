@@ -112,7 +112,9 @@ class MySqlPersistenceTests {
         checkouts.save(new Checkout(FIRST_SUBJECT, "2026-11-01", "2026-11-08", otherBook.getId()));
         saveReview(book);
         saveReview(otherBook);
-        messages.save(new Message("Synthetic question", "Synthetic body"));
+        var message = new Message("Synthetic question", "Synthetic body");
+        message.setUserEmail(FIRST_SUBJECT);
+        messages.save(message);
         entityManager.flush();
         entityManager.clear();
 

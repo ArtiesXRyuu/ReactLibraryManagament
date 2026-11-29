@@ -8,7 +8,9 @@ import com.example.LibraryEnd.repository.ReviewRepository;
 import com.example.LibraryEnd.entity.Book;
 import com.example.LibraryEnd.requestmodels.AddBookRequest;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Optional;
@@ -78,8 +80,10 @@ public class AdminService {
             throw new Exception("Book not found");
         }
 
-        bookRepository.delete(book.get());
-        checkoutRepository.deleteAllByBookId(bookId);
+        if (checkoutRepository.existsByBookId(bookId)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Book has active loans");
+        }
         reviewRepository.deleteAllByBookId(bookId);
+        bookRepository.delete(book.get());
     }
 }

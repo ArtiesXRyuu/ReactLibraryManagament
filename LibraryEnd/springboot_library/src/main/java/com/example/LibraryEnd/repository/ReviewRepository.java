@@ -14,7 +14,7 @@ public interface ReviewRepository extends JpaRepository<Review, Long> {
     Page<Review> findByBookId(Long bookId,
                               Pageable pageable);
 
-    @Query(value = "select * from review where cast(user_email as binary) = cast(:subject as binary) and book_id = :bookId",
+    @Query(value = "select * from review where user_email = :subject and cast(user_email as binary) = cast(:subject as binary) and book_id = :bookId",
             nativeQuery = true)
     Review findByUserEmailAndBookId(@Param("subject") String userEmail, @Param("bookId") Long bookId);
 

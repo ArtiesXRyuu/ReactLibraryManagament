@@ -1,5 +1,7 @@
 # Persistence model
 
+The mapping decisions below describe the Stage 03.2 base. See [MySQL schema design](../database/schema-design.md) for the current physical schema and [Migration guide](../database/migration-guide.md) for startup and legacy upgrades.
+
 ## Design decision
 
 The application uses external OIDC identities. The original MySQL DDL defines five tables and no user, student, academician, or role tables. The book controller passes the OIDC subject through the existing String identity flow. A subject is an opaque identifier and can differ from an email address. The legacy Java and SQL names `userEmail` and `user_email` are retained for compatibility. Existing stored values are neither converted nor reconciled.
@@ -34,7 +36,7 @@ Book return still increments available inventory, removes the active checkout, a
 
 `Student` and `Academician` retain the candidate `maxBook` and personnel number fields. Their legacy constructors pass `S` or `A` in place of the email argument. The application does not call those constructors as part of loan processing. The existing service stores a seven-day due date, adjusts weekend display dates, and has candidate 20/30-day adjustments based on comparisons with `S` and `A`. The UI has a five-loan threshold. Stage 04.4 must determine how these candidates should work before enforcing them.
 
-The current schema allows nullable fields and has no foreign keys or active-loan uniqueness constraint. Case/length behavior follows the existing database. Concurrency, OIDC subject and email reconciliation, typed dates, role rules and any local user profile model are future work. No schema migration or automatic DDL write is needed for the mappings in this stage.
+The Stage 03.2 schema allowed nullable fields and had no foreign keys or active-loan uniqueness constraint. Stage 04.2 adds the constraints documented in the current schema design. Case/length behavior follows the existing database. Concurrency, OIDC subject and email reconciliation, typed dates, role rules and any local user profile model are future work. Stage 03.2 did not change the DDL. The current application runs versioned migrations before Hibernate validates the schema.
 
 ## Validation procedure
 

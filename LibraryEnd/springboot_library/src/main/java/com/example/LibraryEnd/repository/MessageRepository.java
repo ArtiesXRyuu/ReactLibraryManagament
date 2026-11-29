@@ -11,8 +11,8 @@ import org.springframework.data.repository.query.Param;
 
 public interface MessageRepository extends JpaRepository<Message, Long> {
 
-    @Query(value = "select * from messages where cast(user_email as binary) = cast(:subject as binary) order by id desc",
-            countQuery = "select count(*) from messages where cast(user_email as binary) = cast(:subject as binary)",
+    @Query(value = "select * from messages where user_email = :subject and cast(user_email as binary) = cast(:subject as binary) order by id desc",
+            countQuery = "select count(*) from messages where user_email = :subject and cast(user_email as binary) = cast(:subject as binary)",
             nativeQuery = true)
     Page<Message> findByUserEmail(@Param("subject") String userEmail, Pageable pageable);
 

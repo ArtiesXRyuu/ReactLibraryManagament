@@ -36,9 +36,11 @@ public class History {
     @Column(name = "user_email")
     private String userEmail;
 
+    @Convert(converter = IsoDateTextConverter.class)
     @Column(name = "checkout_date")
     private String checkoutDate;
 
+    @Convert(converter = IsoDateTextConverter.class)
     @Column(name = "returned_date")
     private String returnedDate;
 

@@ -2,7 +2,7 @@
 
 ## Requirements
 
-Use a full JDK 21 and Maven 3.9.5. The Maven Wrapper selects that distribution and can be invoked with Bash on Linux. Maven Surefire, managed by Spring Boot 3.2.0, executes all three JUnit 5 test classes in the Maven `test` phase. There is no Failsafe split. Spring Boot's repackage goal runs during `package` and `verify` includes both phases.
+Use a full JDK 21 and Maven 3.9.5. The Maven Wrapper selects that distribution and can be invoked with Bash on Linux. Maven Surefire, managed by Spring Boot 3.2.0, executes the four JUnit 5 test classes in the Maven `test` phase. There is no Failsafe split. Spring Boot's repackage goal runs during `package` and `verify` includes both phases.
 
 The verification helper also requires Bash, a running Docker engine usable without elevation, Python 3.11 or newer, OpenSSL, and curl. Run the helper on Linux from the backend directory.
 
@@ -20,11 +20,11 @@ BACKEND_MAVEN_REPOSITORY=/path/to/verified-maven-cache \
 bash scripts/verify-backend.sh --offline
 ```
 
-The helper runs `mvn clean verify` with the disposable service settings and forked JVM trust configuration. It requires fresh Surefire reports for all three classes and fails if any required suite is missing, failed, or skipped. Keep one invocation at a time per checkout because Maven uses its shared `target` path. Repeated invocations each get a fresh database and temporary ports.
+The helper runs `mvn clean verify` with the disposable service settings and forked JVM trust configuration. It requires fresh Surefire reports for all four classes and fails if any required suite is missing, failed, or skipped. Keep one invocation at a time per checkout because Maven uses its shared `target` path. Repeated invocations each get a fresh database and temporary ports.
 
 ## Isolated services and environment
 
-MySQL uses a pinned official MySQL 8.0.46 image with an ephemeral volume and a random published port on `127.0.0.1`. The helper generates synthetic credentials, waits for a successful readiness query over TCP, and loads only the five original `CREATE TABLE` statements. Development seed rows are omitted. JDBC uses `sslMode=REQUIRED` for this local disposable database. The checks use Hibernate schema validation, so the original table definitions must match the active mappings. Use the settings below only for a disposable verification run.
+MySQL uses a pinned official MySQL 8.0.46 image with an ephemeral volume and a random published port on `127.0.0.1`. The helper generates synthetic credentials, waits for a successful readiness query over TCP, and creates separate empty schemas for application and migration testing. Spring Boot migrates the application schema from empty. The migration suite and packaged baseline check load the five original `CREATE TABLE` statements only into designated legacy fixtures. Development seed rows are omitted. JDBC uses `sslMode=REQUIRED` for this local disposable database. The checks use Hibernate schema validation, so the original table definitions must match the active mappings. Use the settings below only for a disposable verification run.
 
 | Test variable | Source |
 | --- | --- |
@@ -40,9 +40,11 @@ The discovery server publishes synthetic metadata and the public JWKS for a sepa
 
 - `RequiredDataSourceConfigurationTests` runs six checks for environment and mounted settings, missing settings, and blank values. It does not initialize a datasource.
 - `MySqlPersistenceTests` runs three rollback-scoped tests for schema initialization, history snapshots and subject separation, the return flow, image and rating mappings, and deletion queries. It requires the disposable MySQL settings.
-- `DemoApplicationTests` explicitly selects `LibraryEndApplication`, fixing the package discovery failure. The test loads the real web context with the disposable services and issues real HTTP requests with signed synthetic JWTs. Its 27 cases cover public catalog, JWT rejection, admin enforcement, ownership, Data REST restrictions, and CORS.
+- `DemoApplicationTests` explicitly selects `LibraryEndApplication`, fixing the package discovery failure. The test loads the real web context with the disposable services and issues real HTTP requests with signed synthetic JWTs. Its 28 cases cover public catalog, JWT rejection, admin enforcement, ownership, Data REST restrictions, CORS and book deletion with active loans.
 
 The helper verifies `target/demo-0.0.1-SNAPSHOT.jar` has the expected Boot launcher and start class, packaged application classes, the datasource initializer registration, and nested libraries. It prints the actual size and SHA-256 of that build. An initial launch with the mandatory datasource settings absent must exit before opening a connection pool. The helper then supplies the same disposable services to `java -jar`, waits for the JDBC connection, five JPA repositories, Hibernate initialization, and a random-port HTTP startup, then confirms catalog HTTP 200, anonymous history HTTP 401, signed subject history HTTP 200, normal-user queue HTTP 403, and admin queue HTTP 200. It requests shutdown and checks that the datasource pool closes. The JAR requests and integration tests exercise genuine synthetic signatures and existing HTTP handlers. External login and production tenant settings remain unverified.
+
+In Stage 04.2, `MySqlMigrationTests` adds 12 cases for new schema initialization, guarded legacy upgrades, invalid data, checksum validation, constraints, Unicode, byte preservation, a synthetic demo seed, and optimizer plans. The helper exercises the packaged read-only baseline check and the explicit baseline command against an additional legacy fixture. It also verifies that the packaged application's startup has no pending migrations. See the [migration guide](../database/migration-guide.md).
 
 ## Cleanup, platform support, and troubleshooting
 
@@ -62,3 +64,7 @@ On Linux with Temurin 21.0.9, Maven 3.9.5, and MySQL 8.0.46, the helper ran the 
 ## Stage 04.1 results
 
 Offline `clean verify` exited 0 with 36 passed, 0 failed, and 0 skipped. The packaged JAR health and access checks exited 0 with the status codes documented above. The missing-datasource launch returned its expected exit 1. TypeScript, two frontend tests and the frontend build passed. See [Authentication and authorization](../security/authentication-and-authorization.md) for the complete security scope and external-provider limitations.
+
+## Stage 04.2 results
+
+Offline `clean verify` passed with 49 tests and no failures, errors or skips. The script verified a restored synthetic backup, both packaged baseline commands, Flyway history versions 1–4, and no repeat migrations on JAR startup. The isolated JAR checks kept the same HTTP 200/401/403 behavior. TypeScript, both frontend tests, and the frontend build passed. Existing build warnings remain. See [Data integrity and verification](../database/data-integrity.md) for MySQL rule and EXPLAIN evidence.
