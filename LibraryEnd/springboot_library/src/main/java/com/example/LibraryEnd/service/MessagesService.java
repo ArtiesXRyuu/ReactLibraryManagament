@@ -21,8 +21,8 @@ public class MessagesService {
         this.messageRepository = messageRepository;
     }
 
-    public void postMessage(Message messageRequest, String userEmail) {
-        Message message = new Message(messageRequest.getTitle(), messageRequest.getQuestion());
+    public void postMessage(String title, String question, String userEmail) {
+        Message message = new Message(title, question);
         message.setUserEmail(userEmail);
         messageRepository.save(message);
     }

@@ -1,3 +1,4 @@
+import { privateRequestError } from '../../../lib/apiSecurity';
 import { useEffect, useState } from 'react';
 import { useOktaAuth } from '@okta/okta-react';
 import MessageModel from '../../../models/MessageModel';
@@ -21,7 +22,7 @@ export const Messages = () => {
     useEffect(() => {
         const fetchUserMessages = async () => {
             if (authState && authState?.isAuthenticated) {
-                const url = `http://localhost:8080/api/messages/search/findByUserEmail/?userEmail=${authState?.accessToken?.claims.sub}&page=${currentPage - 1}&size=${messagesPerPage}`;
+                const url = `http://localhost:8080/api/messages/secure/mine?page=${currentPage - 1}&size=${messagesPerPage}`;
                 const requestOptions = {
                     method: 'GET',
                     headers: {
@@ -31,7 +32,7 @@ export const Messages = () => {
                 };
                 const messagesResponse = await fetch(url, requestOptions);
                 if (!messagesResponse.ok) {
-                    throw new Error('Something went wrong!');
+                    throw privateRequestError(messagesResponse.status);
                 }
                 const messagesResponseJson = await messagesResponse.json();
                 setMessages(messagesResponseJson._embedded.messages);
@@ -41,7 +42,7 @@ export const Messages = () => {
         }
         fetchUserMessages().catch((error: any) => {
             setIsLoadingMessages(false);
-            setHttpError(error.messages);
+            setHttpError(error.message);
         })
         window.scrollTo(0, 0);
     }, [authState, currentPage, messagesPerPage]);
@@ -71,14 +72,14 @@ export const Messages = () => {
                         <div key={message.id}>
                             <div className='card mt-2 shadow p-3 bg-body rounded'>
                                 <h5>Case #{message.id}: {message.title}</h5>
-                                <h6>{message.userEmail}</h6>
+
                                 <p>{message.question}</p>
                                 <hr/>
                                 <div>
                                     <h5>Response: </h5>
-                                    {message.response && message.adminEmail ?
+                                    {message.closed && message.response ?
                                         <>
-                                            <h6>{message.adminEmail} (admin)</h6>
+                                            <h6>Library staff</h6>
                                             <p>{message.response}</p>
                                         </>
                                         :

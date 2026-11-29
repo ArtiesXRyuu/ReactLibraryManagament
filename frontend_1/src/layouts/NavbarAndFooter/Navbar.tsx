@@ -1,3 +1,4 @@
+import { hasAdminAccess } from '../../lib/apiSecurity';
 import { Link, NavLink } from "react-router-dom";
 import { useOktaAuth } from '@okta/okta-react';
 import { SpinnerLoading } from "../Utils/SpinnerLoading";
@@ -38,7 +39,7 @@ export const Navbar = () => {
                                 <NavLink className='nav-link' to='/shelf'>Shelf</NavLink>
                             </li>
                         }
-                        {authState.isAuthenticated && authState.accessToken?.claims?.userType === 'admin' &&
+                        {hasAdminAccess(authState) &&
                             <li className='nav-item'>
                                 <NavLink className='nav-link' to='/admin'>Admin</NavLink>
                             </li>

@@ -1,68 +1,50 @@
 package com.example.LibraryEnd.controller;
 
-
+import java.util.List;
 
 import com.example.LibraryEnd.entity.Book;
 import com.example.LibraryEnd.responsemodels.ShelfCurrentLoansResponse;
 import com.example.LibraryEnd.service.BookService;
-import com.example.LibraryEnd.utils.JWT;
-import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.web.bind.annotation.*;
 
-import java.util.List;
-
-@CrossOrigin("https://localhost:3000")
 @RestController
-@RequestMapping("/api/books")
+@RequestMapping("/api/books/secure")
 public class BookController {
 
     private final BookService bookService;
 
-    @Autowired
     public BookController(BookService bookService) {
         this.bookService = bookService;
     }
 
-    @GetMapping("/secure/currentloans")
-    public List<ShelfCurrentLoansResponse> currentLoans(@RequestHeader(value = "Authorization") String token)
-            throws Exception
-    {
-        String userEmail = JWT.payloadJWTExtraction(token, "\"sub\"");
-        return bookService.currentLoans(userEmail);
+    @GetMapping("/currentloans")
+    public List<ShelfCurrentLoansResponse> currentLoans(JwtAuthenticationToken principal) throws Exception {
+        return bookService.currentLoans(principal.getName());
     }
 
-    @GetMapping("/secure/currentloans/count")
-    public int currentLoansCount(@RequestHeader(value = "Authorization") String token) {
-        String userEmail = JWT.payloadJWTExtraction(token, "\"sub\"");
-        return bookService.currentLoansCount(userEmail);
+    @GetMapping("/currentloans/count")
+    public int currentLoansCount(JwtAuthenticationToken principal) {
+        return bookService.currentLoansCount(principal.getName());
     }
 
-    @GetMapping("/secure/ischeckedout/byuser")
-    public Boolean checkoutBookByUser(@RequestHeader(value = "Authorization") String token,
-                                      @RequestParam Long bookId) {
-        String userEmail = JWT.payloadJWTExtraction(token, "\"sub\"");
-        return bookService.checkoutBookByUser(userEmail, bookId);
+    @GetMapping("/ischeckedout/byuser")
+    public Boolean checkoutBookByUser(JwtAuthenticationToken principal, @RequestParam Long bookId) {
+        return bookService.checkoutBookByUser(principal.getName(), bookId);
     }
 
-    @PutMapping("/secure/checkout")
-    public Book checkoutBook (@RequestHeader(value = "Authorization") String token,
-                              @RequestParam Long bookId) throws Exception {
-        String userEmail = JWT.payloadJWTExtraction(token, "\"sub\"");
-        return bookService.checkoutBook(userEmail, bookId);
+    @PutMapping("/checkout")
+    public Book checkoutBook(JwtAuthenticationToken principal, @RequestParam Long bookId) throws Exception {
+        return bookService.checkoutBook(principal.getName(), bookId);
     }
 
-    @PutMapping("/secure/return")
-    public void returnBook(@RequestHeader(value = "Authorization") String token,
-                           @RequestParam Long bookId) throws Exception {
-        String userEmail = JWT.payloadJWTExtraction(token, "\"sub\"");
-        bookService.returnBook(userEmail, bookId);
+    @PutMapping("/return")
+    public void returnBook(JwtAuthenticationToken principal, @RequestParam Long bookId) {
+        bookService.returnBook(principal.getName(), bookId);
     }
 
-    @PutMapping("/secure/renew/loan")
-    public void renewLoan(@RequestHeader(value = "Authorization") String token,
-                          @RequestParam Long bookId) throws Exception {
-        String userEmail = JWT.payloadJWTExtraction(token, "\"sub\"");
-        bookService.renewLoan(userEmail, bookId);
+    @PutMapping("/renew/loan")
+    public void renewLoan(JwtAuthenticationToken principal, @RequestParam Long bookId) throws Exception {
+        bookService.renewLoan(principal.getName(), bookId);
     }
-
 }

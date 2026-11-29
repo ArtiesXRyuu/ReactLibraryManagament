@@ -37,8 +37,8 @@ export const LeaveAReview: React.FC<{ submitReview: any }> = (props) => {
                     <hr/>
 
                     <div className='mb-3'>
-                        <label className='form-label'>
-                            Description
+                        <label className='form-label' htmlFor='submitReviewDescription'>
+                            Description (kept private)
                         </label>
                         <textarea className='form-control' id='submitReviewDescription' placeholder='Optional'
                                   rows={3} onChange={e => setReviewDescription(e.target.value)}>

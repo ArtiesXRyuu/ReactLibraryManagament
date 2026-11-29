@@ -1,8 +1,10 @@
-"""Serve loopback OIDC metadata for startup verification. Does not issue tokens."""
+"""Serve loopback OIDC metadata and a public test signing key."""
 
+import base64
 import http.server
 import json
 import ssl
+import subprocess
 import sys
 from pathlib import Path
 
@@ -22,7 +24,7 @@ class DiscoveryHandler(http.server.BaseHTTPRequestHandler):
                 "id_token_signing_alg_values_supported": ["RS256"],
             }
         elif self.path == "/jwks":
-            response = {"keys": []}
+            response = {"keys": [self.server.jwk]}
         else:
             self.send_error(404)
             return
@@ -35,10 +37,19 @@ class DiscoveryHandler(http.server.BaseHTTPRequestHandler):
         self.wfile.write(content)
 
 
-def main(port_file, certificate, private_key):
+def public_jwk(signing_key):
+    modulus = subprocess.check_output(
+        ["openssl", "rsa", "-in", signing_key, "-noout", "-modulus"], text=True
+    ).strip().removeprefix("Modulus=")
+    encoded = base64.urlsafe_b64encode(bytes.fromhex(modulus)).rstrip(b"=").decode("ascii")
+    return {"kty": "RSA", "use": "sig", "alg": "RS256", "kid": "library-test", "n": encoded, "e": "AQAB"}
+
+
+def main(port_file, certificate, private_key, signing_key):
     tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     tls.load_cert_chain(certificate, private_key)
     with http.server.ThreadingHTTPServer(("127.0.0.1", 0), DiscoveryHandler) as server:
+        server.jwk = public_jwk(signing_key)
         server.socket = tls.wrap_socket(server.socket, server_side=True)
         Path(port_file).write_text(str(server.server_port), encoding="utf-8")
         server.serve_forever()

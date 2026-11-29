@@ -89,7 +89,9 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=127.0.0.1 \
     > "$work/certificate.log" 2>&1
 "$keytool" -importcert -noprompt -alias backend-test-issuer -file "$work/issuer.crt" \
     -keystore "$work/trust.p12" -storepass changeit >/dev/null
-python3 scripts/oidc-test-fixture.py "$work/issuer.port" "$work/issuer.crt" "$work/issuer.key" \
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$work/signing.key" \
+    > "$work/signing-key.log" 2>&1
+python3 scripts/oidc-test-fixture.py "$work/issuer.port" "$work/issuer.crt" "$work/issuer.key" "$work/signing.key" \
     > "$work/issuer.log" 2>&1 &
 oidc_pid=$!
 deadline=$((SECONDS + 15))
@@ -106,11 +108,14 @@ source "$work/mysql.env"
 port=$(docker port "$container" 3306/tcp | awk -F: '{print $NF}')
 jdbc_url="jdbc:mysql://127.0.0.1:$port/library_jpa_test?sslMode=REQUIRED"
 issuer="https://127.0.0.1:$(cat "$work/issuer.port")"
+audience=urn:library:test-api
 # Clear inherited application configuration and JVM options. Trust the test certificate in the test JVMs only.
 isolated=(env -i "PATH=$PATH" "HOME=$HOME" "JAVA_HOME=$JAVA_HOME" MAVEN_SKIP_RC=1)
 trust=("-Djavax.net.ssl.trustStore=$work/trust.p12" -Djavax.net.ssl.trustStorePassword=changeit)
 "${isolated[@]}" "LIBRARY_JPA_TEST_URL=$jdbc_url" "LIBRARY_JPA_TEST_USERNAME=$MYSQL_USER" \
     "LIBRARY_JPA_TEST_PASSWORD=$MYSQL_PASSWORD" "LIBRARY_TEST_OIDC_ISSUER=$issuer" "OKTA_OAUTH2_ISSUER=$issuer" \
+    "OKTA_OAUTH2_AUDIENCE=$audience" "LIBRARY_TEST_SIGNING_KEY=$work/signing.key" \
+    LIBRARY_SECURITY_ALLOWED_ORIGINS=https://frontend.example.test \
     "${maven[@]}" "${offline[@]}" -B -ntp "${maven_options[@]}" "-DargLine=\"${trust[0]}\" ${trust[1]}" clean verify
 
 jar=target/demo-0.0.1-SNAPSHOT.jar
@@ -121,7 +126,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from zipfile import ZipFile
 
-expected = {"com.example.demo.DemoApplicationTests": 1,
+expected = {"com.example.demo.DemoApplicationTests": 27,
             "com.example.LibraryEnd.config.RequiredDataSourceConfigurationTests": 6,
             "com.example.LibraryEnd.repository.MySqlPersistenceTests": 3}
 for suite, minimum in expected.items():
@@ -163,7 +168,7 @@ PYTHON
 
 "${isolated[@]}" "SPRING_DATASOURCE_URL=$jdbc_url" "SPRING_DATASOURCE_USERNAME=$MYSQL_USER" \
     "SPRING_DATASOURCE_PASSWORD=$MYSQL_PASSWORD" SPRING_JPA_HIBERNATE_DDLAUTO=validate \
-    "OKTA_OAUTH2_ISSUER=$issuer" SERVER_ADDRESS=127.0.0.1 SERVER_PORT=0 \
+    "OKTA_OAUTH2_ISSUER=$issuer" "OKTA_OAUTH2_AUDIENCE=$audience" SERVER_ADDRESS=127.0.0.1 SERVER_PORT=0 \
     "$java" "${trust[@]}" -jar "$jar" > "$work/backend.log" 2>&1 &
 app_pid=$!
 deadline=$((SECONDS + 45))
@@ -182,7 +187,48 @@ grep 'HikariPool-1 - Added connection' "$work/backend.log"
 http_port=$(sed -nE 's/^.*Tomcat started on port ([0-9]+).*$/\1/p' "$work/backend.log")
 status=$(curl --noproxy '*' -sS --max-time 5 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$http_port/api/books")
 printf 'Executable JAR anonymous GET /api/books: HTTP %s\n' "$status"
-[[ $status == 401 ]]
+[[ $status == 200 ]]
+python3 - "$http_port" "$issuer" "$audience" "$work/signing.key" <<'PYTHON'
+import base64
+import json
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+
+port, issuer, audience, key = sys.argv[1:]
+
+def encode(data):
+    return base64.urlsafe_b64encode(data).rstrip(b"=")
+
+def token(role):
+    header = {"alg": "RS256", "kid": "library-test", "typ": "JWT"}
+    claims = {"iss": issuer, "aud": audience, "sub": "jar-test-subject", "exp": int(time.time()) + 180}
+    if role:
+        claims["userType"] = role
+    unsigned = b".".join(encode(json.dumps(part).encode()) for part in (header, claims))
+    signature = subprocess.check_output(["openssl", "dgst", "-sha256", "-sign", key], input=unsigned)
+    return (unsigned + b"." + encode(signature)).decode()
+
+opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+for path, bearer, expected in (
+    ("/api/histories/secure/mine", None, 401),
+    ("/api/histories/secure/mine", token(None), 200),
+    ("/api/messages/secure/admin/queue", token(None), 403),
+    ("/api/messages/secure/admin/queue", token("admin"), 200),
+):
+    headers = {"Authorization": f"Bearer {bearer}"} if bearer else {}
+    request = urllib.request.Request(f"http://127.0.0.1:{port}{path}", headers=headers)
+    try:
+        with opener.open(request, timeout=5) as response:
+            actual = response.status
+    except urllib.error.HTTPError as error:
+        actual = error.code
+    print(f"Executable JAR GET {path}: HTTP {actual} (expected {expected})")
+    if actual != expected:
+        sys.exit(1)
+PYTHON
 kill "$app_pid"
 if wait "$app_pid"; then
     shutdown_status=0

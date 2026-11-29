@@ -12,9 +12,12 @@ import java.util.List;
 
 public interface CheckoutRepository extends JpaRepository<Checkout, Long> {
 
-    Checkout findByUserEmailAndBookId(String userEmail, Long bookId);
+    @Query(value = "select * from checkout where cast(user_email as binary) = cast(:subject as binary) and book_id = :bookId",
+            nativeQuery = true)
+    Checkout findByUserEmailAndBookId(@Param("subject") String userEmail, @Param("bookId") Long bookId);
 
-    List<Checkout> findBooksByUserEmail(String userEmail);
+    @Query(value = "select * from checkout where cast(user_email as binary) = cast(:subject as binary)", nativeQuery = true)
+    List<Checkout> findBooksByUserEmail(@Param("subject") String userEmail);
 
     @Modifying
     @Query("delete from Checkout checkout where checkout.bookId = :book_id")

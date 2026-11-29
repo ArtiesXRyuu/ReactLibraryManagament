@@ -12,7 +12,7 @@ Spring Boot 3.2 reads database settings from its standard external configuration
 
 Use runtime secret injection in shared environments. Spring Boot also supports protected external property sources, including mounted configuration trees. For example, set `SPRING_CONFIG_IMPORT=configtree:/run/secrets/library/` and mount files named for the Spring properties in the table. Restrict access to the mounted files. Missing, blank, or unresolved settings stop startup before datasource creation. The startup error names the settings and omits their values. This is a presence check. Connection access, authorization, and negotiated TLS require separate verification.
 
-The existing OIDC defaults are kept. Where a deployment needs approved external values, Spring Boot accepts `OKTA_OAUTH2_ISSUER` and `OKTA_OAUTH2_AUDIENCE`. Use the issuer and audience assigned to that deployment and verify both against its token contract before any override. The library default still applies when no audience override is supplied. The frontend issuer and callback must also match the deployment.
+Use `OKTA_OAUTH2_ISSUER`, `OKTA_OAUTH2_AUDIENCE`, and `OKTA_OAUTH2_CLIENT_ID` for verified deployment values. The API audience must be distinct from the public client identifier. The compatibility default is not a verified tenant setting. Set `LIBRARY_SECURITY_ALLOWED_ORIGINS` for browser clients. See [Authentication and authorization](authentication-and-authorization.md) for the provider contract and CORS settings.
 
 ## Local development
 
@@ -39,7 +39,7 @@ Use properly shell-quoted values. The template uses a reserved hostname and empt
 
 ## Frontend configuration
 
-Create React App reads supported dotenv files associated with its own project directory and substitutes `REACT_APP_*` values into browser-delivered assets. The root backend template is for the shell workflow above. Treat every `REACT_APP_*` value as public browser-visible configuration. Public OAuth client IDs, issuer URLs, redirect URLs, and API base URLs can appear in a bundle. Database passwords, OAuth client secrets, API tokens, and private keys must stay server-side. Stage 03.1 leaves the existing frontend configuration and routes in place.
+Create React App reads supported dotenv files associated with its own project directory and substitutes `REACT_APP_*` values into browser-delivered assets. The root backend template is for the shell workflow above. Treat every `REACT_APP_*` value as public browser-visible configuration. Public OAuth client IDs, issuer URLs, redirect URLs, and API base URLs can appear in a bundle. Database passwords, OAuth client secrets, API tokens, and private keys must stay server-side. The public OAuth values have `REACT_APP_OIDC_*` overrides.
 
 ## Historical exposure and rotation
 
@@ -47,7 +47,7 @@ The Git baseline contains database credentials. Removing them from the current t
 
 Any history cleanup needs separate approval and coordination. Inventory branches, clones, forks, and caches first. Plan collaborator recovery and hosting-provider cleanup, and check that credentials were rotated before relying on any history cleanup. This stage did not rotate credentials, alter visibility, or rewrite history.
 
-The SQL seed contains email-shaped data. Its provenance is unverified. Review and sanitize it separately before redistributing it if any examples are real personal data. The current JPA mapping issue is independent of configuration and can block startup after these checks pass.
+The SQL seed contains email-shaped data. Its provenance is unverified. Review and sanitize it separately before redistributing it if any examples are real personal data.
 
 ## Safe verification
 

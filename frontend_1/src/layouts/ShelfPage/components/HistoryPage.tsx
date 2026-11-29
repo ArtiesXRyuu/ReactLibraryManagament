@@ -1,3 +1,4 @@
+import { privateRequestError } from '../../../lib/apiSecurity';
 import { useOktaAuth } from '@okta/okta-react';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -21,16 +22,16 @@ export const HistoryPage = () => {
     useEffect(() => {
         const fetchUserHistory = async () => {
             if (authState && authState.isAuthenticated) {
-                const url = `http://localhost:8080/api/histories/search/findBooksByUserEmail/?userEmail=${authState.accessToken?.claims.sub}&page=${currentPage - 1}&size=5`;
+                const url = `http://localhost:8080/api/histories/secure/mine?page=${currentPage - 1}&size=5`;
                 const requestOptions = {
                     method: 'GET',
                     headers: {
-                        'Content-Type': 'application/json'
+                        Authorization: `Bearer ${authState.accessToken?.accessToken}`
                     }
                 };
                 const historyResponse = await fetch(url, requestOptions);
                 if (!historyResponse.ok) {
-                    throw new Error('Something went wrong!');
+                    throw privateRequestError(historyResponse.status);
                 }
                 const historyResponseJson = await historyResponse.json();
 

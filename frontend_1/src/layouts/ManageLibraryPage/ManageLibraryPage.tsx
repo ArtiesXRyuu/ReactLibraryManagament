@@ -1,3 +1,4 @@
+import { hasAdminAccess } from '../../lib/apiSecurity';
 import { useOktaAuth } from '@okta/okta-react';
 import { useState } from 'react';
 import { Redirect } from 'react-router-dom';
@@ -27,7 +28,7 @@ export const ManageLibraryPage = () => {
         setMessagesClick(true);
     }
 
-    if (authState?.accessToken?.claims.userType === undefined) {
+    if (!hasAdminAccess(authState)) {
         return <Redirect to='/home'/>
     }
 

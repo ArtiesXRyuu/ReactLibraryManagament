@@ -1,3 +1,4 @@
+import { privateRequestError } from '../../../lib/apiSecurity';
 import { useOktaAuth } from '@okta/okta-react';
 import { useEffect, useState } from 'react';
 import AdminMessageRequest from '../../../models/AdminMessageRequest';
@@ -12,7 +13,7 @@ export const AdminMessages = () => {
 
     // Normal Loading Pieces
     const [isLoadingMessages, setIsLoadingMessages] = useState(true);
-    const [httpError, setHttpError] = useState(null);
+    const [httpError, setHttpError] = useState<string | null>(null);
 
     // Messages endpoint State
     const [messages, setMessages] = useState<MessageModel[]>([]);
@@ -28,7 +29,7 @@ export const AdminMessages = () => {
     useEffect(() => {
         const fetchUserMessages = async () => {
             if (authState && authState.isAuthenticated) {
-                const url = `http://localhost:8080/api/messages/search/findByClosed/?closed=false&page=${currentPage - 1}&size=${messagesPerPage}`;
+                const url = `http://localhost:8080/api/messages/secure/admin/queue?page=${currentPage - 1}&size=${messagesPerPage}`;
                 const requestOptions = {
                     method: 'GET',
                     headers: {
@@ -38,7 +39,7 @@ export const AdminMessages = () => {
                 };
                 const messagesResponse = await fetch(url, requestOptions);
                 if (!messagesResponse.ok) {
-                    throw new Error('Something went wrong!');
+                    throw privateRequestError(messagesResponse.status);
                 }
                 const messagesResponseJson = await messagesResponse.json();
 
@@ -84,7 +85,8 @@ export const AdminMessages = () => {
 
             const messageAdminRequestModelResponse = await fetch(url, requestOptions);
             if (!messageAdminRequestModelResponse.ok) {
-                throw new Error('Something went wrong!');
+                setHttpError(privateRequestError(messageAdminRequestModelResponse.status).message);
+                return;
             }
             setBtnSubmit(!btnSubmit);
         }

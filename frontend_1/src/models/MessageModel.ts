@@ -5,6 +5,7 @@ class MessageModel {
     userEmail?: string;
     adminEmail?: string;
     response?: string;
+    closed?: boolean;
     constructor(title: string, question: string) {
         this.title = title;
         this.question = question;

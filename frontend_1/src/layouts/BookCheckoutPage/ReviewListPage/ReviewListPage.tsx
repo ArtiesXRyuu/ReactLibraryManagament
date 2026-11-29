@@ -42,11 +42,9 @@ export const ReviewListPage = () => {
             for (const key in responseData) {
                 loadedReviews.push({
                     id: responseData[key].id,
-                    userEmail: responseData[key].userEmail,
                     date: responseData[key].date,
                     rating: responseData[key].rating,
-                    book_id: responseData[key].book_id,
-                    reviewDescription: responseData[key].reviewDescription,
+                    bookId: responseData[key].bookId,
                 });
             }
 

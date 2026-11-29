@@ -7,14 +7,16 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
-import org.springframework.web.bind.annotation.RequestParam;
+
 
 public interface ReviewRepository extends JpaRepository<Review, Long> {
 
-    Page<Review> findByBookId(@RequestParam("book_id") Long bookId,
+    Page<Review> findByBookId(Long bookId,
                               Pageable pageable);
 
-    Review findByUserEmailAndBookId(String userEmail, Long bookId);
+    @Query(value = "select * from review where cast(user_email as binary) = cast(:subject as binary) and book_id = :bookId",
+            nativeQuery = true)
+    Review findByUserEmailAndBookId(@Param("subject") String userEmail, @Param("bookId") Long bookId);
 
     @Modifying
     @Query("delete from Review review where review.bookId = :book_id")

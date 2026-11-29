@@ -9,7 +9,9 @@ import com.example.LibraryEnd.entity.History;
 import com.example.LibraryEnd.responsemodels.ShelfCurrentLoansResponse;
 
 
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.text.SimpleDateFormat;
@@ -96,7 +98,7 @@ public class BookService {
 
         for (Book book : books) {
             Optional<Checkout> checkout = checkoutList.stream()  //: Kitabın ödünç alınma bilgilerini içeren bir Optional<Checkout> oluşturulur.
-                    .filter(x -> x.getBookId() == book.getId()).findFirst();
+                    .filter(x -> book.getId().equals(x.getBookId())).findFirst();
 
             if (checkout.isPresent()) { // ödünç alınmışsa
 
@@ -147,7 +149,7 @@ public class BookService {
     //---------------------------------
     
 
-    public void returnBook (String userEmail, Long bookId) throws Exception {
+    public void returnBook (String userEmail, Long bookId) {
 
         Optional<Book> book = bookRepository.findById(bookId);
 
@@ -155,7 +157,7 @@ public class BookService {
         //Kullanıcının ve bookıd ödünç alınmış kitaplar arasında olup olmadığını kontrol etmek için checkoutRepository üzerinden ilgili Checkout nesnesini alır.
 
         if (!book.isPresent() || validateCheckout == null) { // kitap bulunmazsa veya ödünç alınmış kitap bilgisi bulunmazsa hata verir
-            throw new Exception("Book does not exist or not checked out by user");
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Active loan not found");
         }
 
         book.get().setCopiesAvailable(book.get().getCopiesAvailable() + 1); // Kitabın mevcut kopya sayısı bir artırılır.
@@ -184,7 +186,7 @@ public class BookService {
 
         if (validateCheckout == null) {
             //nesnesi null ise (yani, kullanıcı tarafından ödünç alınmış bir kitap kaydı yoksa) bir hata verdirirr
-            throw new Exception("Book does not exist or not checked out by user");
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Active loan not found");
         }
 
         SimpleDateFormat sdFormat = new SimpleDateFormat("yyyy-MM-dd");

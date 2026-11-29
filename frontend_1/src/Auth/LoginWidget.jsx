@@ -1,3 +1,4 @@
+import { useCallback, useState } from 'react';
 import { Redirect } from 'react-router-dom';
 import { useOktaAuth } from '@okta/okta-react';
 import { SpinnerLoading } from '../layouts/Utils/SpinnerLoading';
@@ -5,13 +6,12 @@ import OktaSignInWidget from './OktaSignInWidget';
 
 const LoginWidget = ({ config }) => {
     const { oktaAuth, authState } = useOktaAuth();
-    const onSuccess = (tokens) => {
-        oktaAuth.handleLoginRedirect(tokens);
-    };
+    const [loginError, setLoginError] = useState(false);
+    const onSuccess = useCallback((tokens) => {
+        oktaAuth.handleLoginRedirect(tokens).catch(() => setLoginError(true));
+    }, [oktaAuth]);
 
-    const onError = (err) => {
-        console.log('Sign in error: ', err);
-    }
+    const onError = useCallback(() => setLoginError(true), []);
 
     if (!authState) {
         return (
@@ -22,7 +22,10 @@ const LoginWidget = ({ config }) => {
     return authState.isAuthenticated ?
         <Redirect to={{ pathname: '/' }}/>
         :
-        <OktaSignInWidget config={config} onSuccess={onSuccess} onError={onError}/>;
+        <>
+            {loginError && <p role="alert">Sign in could not be completed.</p>}
+            <OktaSignInWidget config={config} onSuccess={onSuccess} onError={onError}/>
+        </>;
 };
 
 export default LoginWidget;
