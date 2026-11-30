@@ -12,6 +12,7 @@ import com.example.LibraryEnd.entity.History;
 import com.example.LibraryEnd.entity.Message;
 import com.example.LibraryEnd.entity.Review;
 import com.example.LibraryEnd.service.BookService;
+import com.example.LibraryEnd.service.LockedBookInventory;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
@@ -34,7 +35,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 })
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @ContextConfiguration(classes = LibraryEndApplication.class)
-@Import(BookService.class)
+@Import({BookService.class, LockedBookInventory.class})
 @EnabledIfEnvironmentVariable(named = "LIBRARY_JPA_TEST_URL",
         matches = "jdbc:mysql://127\\.0\\.0\\.1:[0-9]+/library_jpa_test(?:\\?.*)?")
 class MySqlPersistenceTests {

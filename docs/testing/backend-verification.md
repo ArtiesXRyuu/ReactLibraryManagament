@@ -2,7 +2,7 @@
 
 ## Requirements
 
-Use a full JDK 21 and Maven 3.9.5. The Maven Wrapper selects that distribution and can be invoked with Bash on Linux. Maven Surefire, managed by Spring Boot 3.2.0, executes the four JUnit 5 test classes in the Maven `test` phase. There is no Failsafe split. Spring Boot's repackage goal runs during `package` and `verify` includes both phases.
+Use a full JDK 21 and Maven 3.9.5. The Maven Wrapper selects that distribution and can be invoked with Bash on Linux. Maven Surefire, managed by Spring Boot 3.2.0, executes the five JUnit 5 test classes in the Maven `test` phase. There is no Failsafe split. Spring Boot's repackage goal runs during `package` and `verify` includes both phases.
 
 The verification helper also requires Bash, a running Docker engine usable without elevation, Python 3.11 or newer, OpenSSL, and curl. Run the helper on Linux from the backend directory.
 
@@ -20,7 +20,7 @@ BACKEND_MAVEN_REPOSITORY=/path/to/verified-maven-cache \
 bash scripts/verify-backend.sh --offline
 ```
 
-The helper runs `mvn clean verify` with the disposable service settings and forked JVM trust configuration. It requires fresh Surefire reports for all four classes and fails if any required suite is missing, failed, or skipped. Keep one invocation at a time per checkout because Maven uses its shared `target` path. Repeated invocations each get a fresh database and temporary ports.
+The helper runs `mvn clean verify` with the disposable service settings and forked JVM trust configuration. It requires fresh Surefire reports for all five classes and fails if any required suite is missing, failed, or skipped. Keep one invocation at a time per checkout because Maven uses its shared `target` path. Repeated invocations each get a fresh database and temporary ports.
 
 ## Isolated services and environment
 
@@ -68,3 +68,8 @@ Offline `clean verify` exited 0 with 36 passed, 0 failed, and 0 skipped. The pac
 ## Stage 04.2 results
 
 Offline `clean verify` passed with 49 tests and no failures, errors or skips. The script verified a restored synthetic backup, both packaged baseline commands, Flyway history versions 1–4, and no repeat migrations on JAR startup. The isolated JAR checks kept the same HTTP 200/401/403 behavior. TypeScript, both frontend tests, and the frontend build passed. Existing build warnings remain. See [Data integrity and verification](../database/data-integrity.md) for MySQL rule and EXPLAIN evidence.
+
+
+## Stage 04.3 results
+
+The offline verifier completed with 64 passing tests and no failures, errors or skips. The total includes 49 prior tests and 15 new transaction tests. The JAR lifecycle smoke passed signed HTTP checkout, duplicate rejection, renewal, return and repeated-return rejection, with final stock and one snapshot verified. Flyway V1–V4 still validate without a pending migration. TypeScript, both frontend tests and the frontend build passed. See [MySQL concurrency verification](concurrency-verification.md) for synchronization, rollback triggers and test evidence.

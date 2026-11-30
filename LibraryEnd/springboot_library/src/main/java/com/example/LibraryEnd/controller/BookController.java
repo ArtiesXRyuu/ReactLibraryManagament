@@ -19,7 +19,7 @@ public class BookController {
     }
 
     @GetMapping("/currentloans")
-    public List<ShelfCurrentLoansResponse> currentLoans(JwtAuthenticationToken principal) throws Exception {
+    public List<ShelfCurrentLoansResponse> currentLoans(JwtAuthenticationToken principal) {
         return bookService.currentLoans(principal.getName());
     }
 
@@ -34,7 +34,7 @@ public class BookController {
     }
 
     @PutMapping("/checkout")
-    public Book checkoutBook(JwtAuthenticationToken principal, @RequestParam Long bookId) throws Exception {
+    public Book checkoutBook(JwtAuthenticationToken principal, @RequestParam Long bookId) {
         return bookService.checkoutBook(principal.getName(), bookId);
     }
 
@@ -44,7 +44,7 @@ public class BookController {
     }
 
     @PutMapping("/renew/loan")
-    public void renewLoan(JwtAuthenticationToken principal, @RequestParam Long bookId) throws Exception {
+    public void renewLoan(JwtAuthenticationToken principal, @RequestParam Long bookId) {
         bookService.renewLoan(principal.getName(), bookId);
     }
 }

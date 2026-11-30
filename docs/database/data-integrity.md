@@ -14,7 +14,7 @@ The read-only V2 check reports counts for missing mandatory values, orphaned or 
 | Message identity and status | Nonblank owner, optional nonblank staff identity, binary comparisons and `closed` constrained to 0/1 |
 | History retention | An independent snapshot, with no book FK or cascading delete |
 
-The checks operate on individual rows. They do not enforce that available inventory plus active checkouts equals the total, and they do not implement concurrency control. Their MySQL key enforcement is independent of the application's check-then-act logic. The database preserves its existing subject width and accepts Unicode for legacy compatibility. Authorization remains an application concern.
+The checks operate on individual rows. They do not enforce that available inventory plus active checkouts equals the total, and they do not implement concurrency control. Stage 04.3 coordinates application writes through one book-row lock and checks the cross-table invariant before stock changes. See [Loan transaction management](../architecture/transaction-management.md). The database preserves its existing subject width and accepts Unicode for legacy compatibility. Authorization remains an application concern.
 
 ## Evidence from isolated MySQL
 

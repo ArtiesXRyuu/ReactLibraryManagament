@@ -1,13 +1,8 @@
 package com.example.demo;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.security.KeyFactory;
 import java.security.KeyPairGenerator;
 import java.security.interfaces.RSAPrivateKey;
-import java.security.spec.PKCS8EncodedKeySpec;
 import java.time.Instant;
-import java.util.Base64;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
@@ -25,13 +20,9 @@ import com.example.LibraryEnd.repository.MessageRepository;
 import com.example.LibraryEnd.repository.ReviewRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.nimbusds.jose.JOSEObjectType;
 import com.nimbusds.jose.JWSAlgorithm;
-import com.nimbusds.jose.JWSHeader;
-import com.nimbusds.jose.crypto.RSASSASigner;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.PlainJWT;
-import com.nimbusds.jwt.SignedJWT;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -84,26 +75,12 @@ class DemoApplicationTests {
 
     @DynamicPropertySource
     static void configureDisposableServices(DynamicPropertyRegistry properties) {
-        String url = requiredEnvironmentValue("LIBRARY_JPA_TEST_URL");
-        if (!url.matches("jdbc:mysql://127\\.0\\.0\\.1:[0-9]+/library_jpa_test\\?sslMode=REQUIRED")) {
-            throw new IllegalStateException("Use the disposable loopback MySQL database from scripts/verify-backend.sh.");
-        }
-        String issuer = requiredEnvironmentValue("LIBRARY_TEST_OIDC_ISSUER");
-        if (!issuer.matches("https://127\\.0\\.0\\.1:[0-9]+")) {
-            throw new IllegalStateException("Use the loopback HTTPS OIDC fixture from scripts/verify-backend.sh.");
-        }
-        properties.add("spring.datasource.url", () -> url);
-        properties.add("spring.datasource.username", () -> requiredEnvironmentValue("LIBRARY_JPA_TEST_USERNAME"));
-        properties.add("spring.datasource.password", () -> requiredEnvironmentValue("LIBRARY_JPA_TEST_PASSWORD"));
-        properties.add("okta.oauth2.issuer", () -> issuer);
+        IsolatedHttpFixture.configureDisposableServices(properties);
     }
 
     @BeforeAll
     static void loadTestKey() throws Exception {
-        String pem = Files.readString(Path.of(requiredEnvironmentValue("LIBRARY_TEST_SIGNING_KEY")));
-        byte[] key = Base64.getMimeDecoder().decode(pem
-                .replace("-----BEGIN PRIVATE KEY-----", "").replace("-----END PRIVATE KEY-----", ""));
-        signingKey = (RSAPrivateKey) KeyFactory.getInstance("RSA").generatePrivate(new PKCS8EncodedKeySpec(key));
+        signingKey = IsolatedHttpFixture.readTestKey();
     }
 
     @BeforeEach
@@ -145,9 +122,9 @@ class DemoApplicationTests {
     @Test
     void validatesSignedAccessTokenAndAcceptsAuth0UserInfoAudience() throws Exception {
         var claims = claims(SUBJECT_A, null).audience(List.of(audience, issuer + "/userinfo")).build();
-        assertThat(get(LOAN_COUNT, sign(claims, signingKey, JWSAlgorithm.RS256, "JWT")).getStatusCode())
+        assertThat(get(LOAN_COUNT, IsolatedHttpFixture.sign(claims, signingKey, JWSAlgorithm.RS256, "JWT")).getStatusCode())
                 .isEqualTo(HttpStatus.OK);
-        assertThat(get(LOAN_COUNT, sign(claims, signingKey, JWSAlgorithm.RS256, "at+jwt")).getStatusCode())
+        assertThat(get(LOAN_COUNT, IsolatedHttpFixture.sign(claims, signingKey, JWSAlgorithm.RS256, "at+jwt")).getStatusCode())
                 .isEqualTo(HttpStatus.OK);
     }
 
@@ -180,7 +157,7 @@ class DemoApplicationTests {
             default -> throw new IllegalArgumentException("Unknown test case");
         }
         String token = scenario.equals("unsigned") ? new PlainJWT(claims.build()).serialize()
-                : sign(claims.build(), key, algorithm, "JWT");
+                : IsolatedHttpFixture.sign(claims.build(), key, algorithm, "JWT");
         var response = get(HISTORY, token);
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
         assertThat(response.getHeaders().getFirst(HttpHeaders.WWW_AUTHENTICATE)).isEqualTo("Bearer");
@@ -375,15 +352,7 @@ class DemoApplicationTests {
     }
 
     private String access(String subject, Object role) throws Exception {
-        return sign(claims(subject, role).build(), signingKey, JWSAlgorithm.RS256, "JWT");
-    }
-
-    private static String sign(JWTClaimsSet claims, RSAPrivateKey key, JWSAlgorithm algorithm, String type)
-            throws Exception {
-        var token = new SignedJWT(new JWSHeader.Builder(algorithm).type(new JOSEObjectType(type))
-                .keyID("library-test").build(), claims);
-        token.sign(new RSASSASigner(key));
-        return token.serialize();
+        return IsolatedHttpFixture.sign(claims(subject, role).build(), signingKey, JWSAlgorithm.RS256, "JWT");
     }
 
     private ResponseEntity<String> get(String path, String token) {
@@ -398,11 +367,4 @@ class DemoApplicationTests {
         return http.exchange(path, method, new HttpEntity<>(body, headers), String.class);
     }
 
-    private static String requiredEnvironmentValue(String name) {
-        String value = System.getenv(name);
-        if (value == null || value.isBlank()) {
-            throw new IllegalStateException("Set " + name + " using scripts/verify-backend.sh.");
-        }
-        return value;
-    }
 }

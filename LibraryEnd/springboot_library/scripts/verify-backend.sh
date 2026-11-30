@@ -60,7 +60,7 @@ trap 'exit 143' TERM
 printf 'MYSQL_ROOT_PASSWORD=%s\nMYSQL_PASSWORD=%s\nMYSQL_USER=library_test\nMYSQL_DATABASE=library_jpa_test\n' \
     "$(openssl rand -hex 24)" "$(openssl rand -hex 24)" > "$work/mysql.env"
 container=$(docker create --publish 127.0.0.1::3306 --env-file "$work/mysql.env" \
-    mysql@sha256:7dcddc01f13bab2f15cde676d44d01f61fc9f99fe7785e86196dfc07d358ae2b)
+    mysql@sha256:7dcddc01f13bab2f15cde676d44d01f61fc9f99fe7785e86196dfc07d358ae2b --skip-log-bin)
 docker start "$container" >/dev/null
 
 mysql() {
@@ -82,12 +82,16 @@ if [[ -n $(mysql -N -e 'SHOW TABLES') ]]; then
 fi
 
 # Additional empty schemas are only accessible to the account in this disposable container.
+{
+printf "GRANT SELECT ON performance_schema.data_lock_waits TO 'library_test'@'%%';\n"
+printf "GRANT SELECT ON performance_schema.data_locks TO 'library_test'@'%%';\n"
 for schema in library_fresh_test library_legacy_test library_compare_test library_drift_test \
     library_invalid_duplicate_test library_invalid_orphan_test library_invalid_inventory_test \
     library_invalid_date_test library_invalid_incomplete_test library_invalid_late_test \
     library_constraints_test library_indexes_test library_demo_test library_operator_source_test library_operator_test; do
     printf "CREATE DATABASE %s; GRANT ALL ON %s.* TO 'library_test'@'%%';\n" "$schema" "$schema"
-done | docker exec -i "$container" sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -u root'
+done
+} | docker exec -i "$container" sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -u root'
 printf 'MySQL %s, empty fixture schemas ready.\n' "$(mysql -N -e 'SELECT VERSION()')"
 
 
@@ -134,6 +138,7 @@ from pathlib import Path
 from zipfile import ZipFile
 
 expected = {"com.example.demo.DemoApplicationTests": 28,
+            "com.example.demo.LoanConcurrencyTests": 15,
             "com.example.LibraryEnd.migration.MySqlMigrationTests": 12,
             "com.example.LibraryEnd.config.RequiredDataSourceConfigurationTests": 6,
             "com.example.LibraryEnd.repository.MySqlPersistenceTests": 3}
@@ -227,6 +232,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+import urllib.parse
 
 port, issuer, audience, key = sys.argv[1:]
 
@@ -243,22 +249,48 @@ def token(role):
     return (unsigned + b"." + encode(signature)).decode()
 
 opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-for path, bearer, expected in (
-    ("/api/histories/secure/mine", None, 401),
-    ("/api/histories/secure/mine", token(None), 200),
-    ("/api/messages/secure/admin/queue", token(None), 403),
-    ("/api/messages/secure/admin/queue", token("admin"), 200),
-):
+def request(method, path, bearer, expected, payload=None):
     headers = {"Authorization": f"Bearer {bearer}"} if bearer else {}
-    request = urllib.request.Request(f"http://127.0.0.1:{port}{path}", headers=headers)
+    data = None
+    if payload is not None:
+        headers["Content-Type"] = "application/json"
+        data = json.dumps(payload).encode()
+    req = urllib.request.Request(f"http://127.0.0.1:{port}{path}", data=data, headers=headers, method=method)
     try:
-        with opener.open(request, timeout=5) as response:
+        with opener.open(req, timeout=5) as response:
             actual = response.status
+            content = response.read()
     except urllib.error.HTTPError as error:
         actual = error.code
-    print(f"Executable JAR GET {path}: HTTP {actual} (expected {expected})")
+        content = error.read()
+    print(f"Executable JAR {method} {path}: HTTP {actual} (expected {expected})")
     if actual != expected:
         sys.exit(1)
+    return json.loads(content) if actual == 200 and content else None
+
+user_token, admin_token = token(None), token("admin")
+for path, bearer, expected in (
+    ("/api/histories/secure/mine", None, 401),
+    ("/api/histories/secure/mine", user_token, 200),
+    ("/api/messages/secure/admin/queue", user_token, 403),
+    ("/api/messages/secure/admin/queue", admin_token, 200),
+):
+    request("GET", path, bearer, expected)
+
+title = "JAR transactional smoke"
+request("POST", "/api/admin/secure/add/book", admin_token, 200, {"title": title, "copies": 1})
+search = "/api/books/search/findByTitleContaining?" + urllib.parse.urlencode({"title": title})
+book, = request("GET", search, None, 200)["_embedded"]["books"]
+book_id = book["id"]
+for operation, expected in (("checkout", 200), ("checkout", 409), ("renew/loan", 200),
+                            ("return", 200), ("return", 404)):
+    request("PUT", f"/api/books/secure/{operation}?bookId={book_id}", user_token, expected)
+if request("GET", f"/api/books/{book_id}", None, 200)["copiesAvailable"] != 1:
+    sys.exit("JAR loan lifecycle did not restore inventory")
+histories = request("GET", "/api/histories/secure/mine", user_token, 200)["_embedded"]["histories"]
+if sum(history["title"] == title for history in histories) != 1:
+    sys.exit("JAR loan lifecycle did not preserve one history snapshot")
+
 PYTHON
 kill "$app_pid"
 if wait "$app_pid"; then

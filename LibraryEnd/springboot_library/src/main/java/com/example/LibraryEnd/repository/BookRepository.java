@@ -3,9 +3,11 @@ package com.example.LibraryEnd.repository;
 
 
 import com.example.LibraryEnd.entity.Book;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.data.rest.core.annotation.RepositoryRestResource;
@@ -24,6 +26,11 @@ public interface BookRepository extends JpaRepository<Book, Long> {
     @Override
     @RestResource(exported = true)
     Optional<Book> findById(Long id);
+
+    @RestResource(exported = false)
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select book from Book book where book.id = :id")
+    Optional<Book> findByIdForUpdate(@Param("id") Long id);
 
     @RestResource(exported = true)
     Page<Book> findByTitleContaining(@Param("title") String title, Pageable pageable);

@@ -15,12 +15,12 @@ public class AdminController {
     }
 
     @PutMapping("/increase/book/quantity")
-    public void increaseBookQuantity(@RequestParam Long bookId) throws Exception {
+    public void increaseBookQuantity(@RequestParam Long bookId) {
         adminService.increaseBookQuantity(bookId);
     }
 
     @PutMapping("/decrease/book/quantity")
-    public void decreaseBookQuantity(@RequestParam Long bookId) throws Exception {
+    public void decreaseBookQuantity(@RequestParam Long bookId) {
         adminService.decreaseBookQuantity(bookId);
     }
 
@@ -30,7 +30,7 @@ public class AdminController {
     }
 
     @DeleteMapping("/delete/book")
-    public void deleteBook(@RequestParam Long bookId) throws Exception {
+    public void deleteBook(@RequestParam Long bookId) {
         adminService.deleteBook(bookId);
     }
 }

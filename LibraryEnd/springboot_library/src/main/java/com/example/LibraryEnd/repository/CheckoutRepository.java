@@ -19,7 +19,13 @@ public interface CheckoutRepository extends JpaRepository<Checkout, Long> {
     @Query(value = "select * from checkout where user_email = :subject and cast(user_email as binary) = cast(:subject as binary)", nativeQuery = true)
     List<Checkout> findBooksByUserEmail(@Param("subject") String userEmail);
 
+    @Query(value = "select count(*) from checkout where user_email = :subject and cast(user_email as binary) = cast(:subject as binary)",
+            nativeQuery = true)
+    int countForSubject(@Param("subject") String userEmail);
+
     boolean existsByBookId(Long bookId);
+
+    long countByBookId(Long bookId);
 
     @Modifying
     @Query("delete from Checkout checkout where checkout.bookId = :book_id")

@@ -1,89 +1,77 @@
 package com.example.LibraryEnd.service;
 
-
-
+import com.example.LibraryEnd.entity.Book;
 import com.example.LibraryEnd.repository.BookRepository;
 import com.example.LibraryEnd.repository.CheckoutRepository;
 import com.example.LibraryEnd.repository.ReviewRepository;
-import com.example.LibraryEnd.entity.Book;
 import com.example.LibraryEnd.requestmodels.AddBookRequest;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
-import org.springframework.web.server.ResponseStatusException;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
-
-import java.util.Optional;
+import org.springframework.web.server.ResponseStatusException;
 
 @Service
-@Transactional
+@Transactional(isolation = Isolation.READ_COMMITTED)
 public class AdminService {
 
-    private final BookRepository bookRepository;
-    private final ReviewRepository reviewRepository;
-    private final CheckoutRepository checkoutRepository;
+    private static final String BOOK_NOT_FOUND = "Book not found";
 
-    @Autowired
-    public AdminService (BookRepository bookRepository,
-                         ReviewRepository reviewRepository,
-                         CheckoutRepository checkoutRepository) {
-        this.bookRepository = bookRepository;
-        this.reviewRepository = reviewRepository;
-        this.checkoutRepository = checkoutRepository;
+    private final BookRepository books;
+    private final ReviewRepository reviews;
+    private final CheckoutRepository checkouts;
+    private final LockedBookInventory inventory;
+
+    public AdminService(BookRepository books, ReviewRepository reviews, CheckoutRepository checkouts,
+                        LockedBookInventory inventory) {
+        this.books = books;
+        this.reviews = reviews;
+        this.checkouts = checkouts;
+        this.inventory = inventory;
     }
 
-    public void increaseBookQuantity(Long bookId) throws Exception {
-
-        Optional<Book> book = bookRepository.findById(bookId);
-
-        if (!book.isPresent()) {
-            throw new Exception("Book not found");
+    public void increaseBookQuantity(Long bookId) {
+        Book book = inventory.lock(bookId, BOOK_NOT_FOUND);
+        inventory.requireConsistentStock(book);
+        if (book.getCopies() == Integer.MAX_VALUE) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Inventory is at its capacity");
         }
-
-        book.get().setCopiesAvailable(book.get().getCopiesAvailable() + 1);
-        book.get().setCopies(book.get().getCopies() + 1);
-
-        bookRepository.save(book.get());
+        book.setCopiesAvailable(book.getCopiesAvailable() + 1);
+        book.setCopies(book.getCopies() + 1);
     }
 
-    public void decreaseBookQuantity(Long bookId) throws Exception {
-
-        Optional<Book> book = bookRepository.findById(bookId);
-
-        if (!book.isPresent() || book.get().getCopiesAvailable() <= 0 || book.get().getCopies() <= 0) {
-            throw new Exception("Book not found or quantity locked");
+    public void decreaseBookQuantity(Long bookId) {
+        Book book = inventory.lock(bookId, BOOK_NOT_FOUND);
+        inventory.requireConsistentStock(book);
+        if (book.getCopiesAvailable() == 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "No available copy to remove");
         }
-
-        book.get().setCopiesAvailable(book.get().getCopiesAvailable() - 1);
-        book.get().setCopies(book.get().getCopies() - 1);
-
-        bookRepository.save(book.get());
+        book.setCopiesAvailable(book.getCopiesAvailable() - 1);
+        book.setCopies(book.getCopies() - 1);
     }
 
-    public void postBook(AddBookRequest addBookRequest) {
+    public void postBook(AddBookRequest request) {
+        if (request.getTitle() == null || request.getTitle().isBlank() || request.getCopies() < 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A title and nonnegative inventory are required");
+        }
         Book book = new Book();
-        book.setTitle(addBookRequest.getTitle());
-        book.setAuthor(addBookRequest.getAuthor());
-        book.setDescription(addBookRequest.getDescription());
-        book.setCopies(addBookRequest.getCopies());
-        book.setCopiesAvailable(addBookRequest.getCopies());
-        book.setCategory(addBookRequest.getCategory());
-        book.setImg(addBookRequest.getImg());
-        bookRepository.save(book);
+        book.setTitle(request.getTitle());
+        book.setAuthor(request.getAuthor());
+        book.setDescription(request.getDescription());
+        book.setCopies(request.getCopies());
+        book.setCopiesAvailable(request.getCopies());
+        book.setCategory(request.getCategory());
+        book.setImg(request.getImg());
+        books.save(book);
     }
 
-    public void deleteBook(Long bookId) throws Exception {
-
-        Optional<Book> book = bookRepository.findById(bookId);
-
-        if (!book.isPresent()) {
-            throw new Exception("Book not found");
-        }
-
-        if (checkoutRepository.existsByBookId(bookId)) {
+    public void deleteBook(Long bookId) {
+        Book book = inventory.lock(bookId, BOOK_NOT_FOUND);
+        if (checkouts.existsByBookId(bookId)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Book has active loans");
         }
-        reviewRepository.deleteAllByBookId(bookId);
-        bookRepository.delete(book.get());
+        inventory.requireConsistentStock(book);
+        reviews.deleteAllByBookId(bookId);
+        books.delete(book);
     }
 }
