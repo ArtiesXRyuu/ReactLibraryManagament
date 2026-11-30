@@ -367,7 +367,8 @@ grep 'HikariPool-1 - Shutdown completed' "$work/backend.log"
 start_jar "$jdbc_url" "$work/anonymous.log" 'https://127.0.0.1:1'
 anonymous_port=$(sed -nE 's/^.*Tomcat started on port ([0-9]+).*$/\1/p' "$work/anonymous.log")
 [[ $(curl --noproxy '*' -sS --max-time 5 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$anonymous_port/api/books") == 200 ]]
-[[ $(curl --noproxy '*' -sS --max-time 10 -o /dev/null -w '%{http_code}' -H 'Authorization: Bearer synthetic-unverified-token' \
+unverified_token=$(openssl rand -hex 24)
+[[ $(curl --noproxy '*' -sS --max-time 10 -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $unverified_token" \
     "http://127.0.0.1:$anonymous_port/api/histories/secure/mine") == 401 ]]
 stop_jar
 printf 'Unavailable issuer smoke passed: public catalog 200, unverified bearer rejected with 401.\n'

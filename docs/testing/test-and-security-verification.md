@@ -68,7 +68,7 @@ The previously tested unprivileged Nginx base returned 97 matches including 26 h
 | MySQL logical transfer | A fresh MySQL 8.0.46 source was restored into a separate MySQL 8.4.13 V5 schema. All 13 logical rows matched byte-for-byte in the dump, including Flyway history. Exact subject collation and Hibernate validation passed. |
 | Container audit | The backend had four matches, the frontend one, and MySQL three. All three images sustained the gate of zero HIGH or CRITICAL matches with a published fix. |
 | Maven and npm dependency audit | Neither audit returned a match in the datasets used. |
-| Gitleaks | Current source passed. Full history returned exit 17 and two redacted findings, including the historical credential. |
+| Gitleaks | Current source passed. Full history returned exit 17 and three redacted findings. They identify the historical credential, a public OAuth client identifier, and a former synthetic bearer fixture. |
 | Workflow lint and version check | Local verification passed. Hosted GitHub Actions and live Auth0 are NOT RUN. |
 
 The release candidate adds two focused tests for issuer configuration and discovery failure. The existing behavioral checks and thresholds are preserved. The [image audit](../security/mysql-image-audit.md) records the final MySQL provenance and advisories, and the [release checklist](../deployment/release-candidate.md) records pending external verification.
