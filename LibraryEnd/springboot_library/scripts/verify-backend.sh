@@ -84,6 +84,7 @@ fi
 # Additional empty schemas are only accessible to the account in this disposable container.
 {
 printf "GRANT SELECT ON performance_schema.data_lock_waits TO 'library_test'@'%%';\n"
+printf "GRANT SELECT ON performance_schema.events_errors_summary_global_by_error TO 'library_test'@'%%';\n"
 printf "GRANT SELECT ON performance_schema.data_locks TO 'library_test'@'%%';\n"
 for schema in library_fresh_test library_prior_test library_legacy_test library_compare_test library_drift_test \
     library_invalid_duplicate_test library_invalid_orphan_test library_invalid_inventory_test \
@@ -128,7 +129,7 @@ trust=("-Djavax.net.ssl.trustStore=$work/trust.p12" -Djavax.net.ssl.trustStorePa
     "OKTA_OAUTH2_AUDIENCE=$audience" "LIBRARY_TEST_SIGNING_KEY=$work/signing.key" \
     LIBRARY_SECURITY_ALLOWED_ORIGINS=https://frontend.example.test \
     LIBRARY_LOANS_STUDENT_CLAIM_VALUE=student-test LIBRARY_LOANS_ACADEMIC_CLAIM_VALUE=academic-test \
-    "${maven[@]}" "${offline[@]}" -B -ntp "${maven_options[@]}" "-DargLine=\"${trust[0]}\" ${trust[1]}" clean verify
+    "${maven[@]}" "${offline[@]}" -B -ntp "${maven_options[@]}" "-Dlibrary.test.jvmArgs=\"${trust[0]}\" ${trust[1]}" clean verify
 
 jar=target/demo-0.0.1-SNAPSHOT.jar
 python3 - "$jar" <<'PY'
@@ -138,8 +139,8 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from zipfile import ZipFile
 
-expected = {"com.example.demo.DemoApplicationTests": 33,
-            "com.example.demo.LoanConcurrencyTests": 27,
+expected = {"com.example.demo.DemoApplicationTests": 34,
+            "com.example.demo.LoanConcurrencyTests": 28,
             "com.example.LibraryEnd.service.LoanPolicyTests": 14,
             "com.example.LibraryEnd.migration.MySqlMigrationTests": 13,
             "com.example.LibraryEnd.config.RequiredDataSourceConfigurationTests": 6,

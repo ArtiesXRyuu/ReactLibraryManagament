@@ -50,6 +50,8 @@ public class SecurityConfiguration {
                 .exceptionHandling(errors -> errors.authenticationEntryPoint(unauthorized))
                 .authorizeHttpRequests(access -> access
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
+                        .requestMatchers(HttpMethod.GET, "/actuator/health/liveness",
+                                "/actuator/health/readiness").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/books", "/api/books/search/findByTitleContaining",
                                 "/api/books/search/findByCategory", "/api/books/search/findByTitleContainingAndCategory",
                                 "/api/reviews/search/findByBookId", "/api/reviews/summary").permitAll()

@@ -554,6 +554,62 @@ class LoanConcurrencyTests {
         }
     }
 
+    @Test
+    void mysqlDetectsDeadlockAndRollsBackActualCheckout() throws Exception {
+        var book = book(1, 1);
+        var subject = "concurrency|deadlock-" + book.id();
+        var borrower = token(subject, null);
+        var padding = new ArrayList<BookFixture>();
+        for (int i = 0; i < 8; i++) {
+            padding.add(book(0, 0));
+        }
+        long before = deadlockCount();
+
+        try (Connection competitor = holdBookLock(book); var worker = Executors.newSingleThreadExecutor()) {
+            try (var update = competitor.prepareStatement("update book set author=? where id=?")) {
+                // Make the competing fixture transaction heavier than the checkout.
+                for (var row : padding) {
+                    update.setString(1, "Deadlock fixture");
+                    update.setLong(2, row.id());
+                    assertThat(update.executeUpdate()).isEqualTo(1);
+                }
+            }
+            var pending = worker.submit(() -> send(loan("checkout", book, borrower)));
+            try {
+                awaitWaitingTransactions(book, 1);
+                try (var acquireSubject = competitor.prepareStatement(
+                        "insert into loan_subject_lock (subject) values (?) on duplicate key update subject=subject")) {
+                    acquireSubject.setString(1, subject);
+                    acquireSubject.setQueryTimeout(9);
+                    acquireSubject.executeUpdate();
+                }
+                var response = pending.get(12, TimeUnit.SECONDS);
+                assertThat(response.statusCode()).isEqualTo(409);
+                assertThat(response.body()).contains("busy").doesNotContain("1213", "SQL", subject);
+                assertThat(deadlockCount()).isEqualTo(before + 1);
+            } finally {
+                competitor.rollback();
+            }
+        }
+        assertStock(book, 1, 1, 0, 0);
+        assertThat(count("loan_subject_lock", "subject", subject)).isZero();
+        assertThat(padding).allSatisfy(row -> assertThat(jdbc.queryForObject(
+                "select author from book where id=?", String.class, row.id())).isNull());
+        try {
+            assertThat(send(loan("checkout", book, borrower)).statusCode()).isEqualTo(200);
+            assertStock(book, 1, 0, 1, 0);
+        } finally {
+            jdbc.update("delete from loan_subject_lock where subject=?", subject);
+        }
+    }
+
+    private long deadlockCount() {
+        return jdbc.queryForObject("""
+                select sum_error_raised from performance_schema.events_errors_summary_global_by_error
+                where error_number=1213
+                """, Long.class);
+    }
+
     private List<BookFixture> seedActive(String subject, int count) {
         List<BookFixture> loans = new ArrayList<>();
         for (int i = 0; i < count; i++) {

@@ -468,6 +468,22 @@ class DemoApplicationTests {
                 .isEqualTo(HttpStatus.BAD_REQUEST);
     }
 
+    @Test
+    void healthProbesAreMinimalAndDiagnosticEndpointsFailClosed() throws Exception {
+        for (String path : List.of("/actuator/health/liveness", "/actuator/health/readiness")) {
+            var probe = get(path, null);
+            assertThat(probe.getStatusCode()).isEqualTo(HttpStatus.OK);
+            assertThat(json.readTree(probe.getBody())).isEqualTo(json.readTree("{\"status\":\"UP\"}"));
+            assertThat(probe.getHeaders().getFirst("X-Content-Type-Options")).isEqualTo("nosniff");
+        }
+        String admin = access("fixture|admin", "admin");
+        for (String endpoint : List.of("/actuator", "/actuator/health", "/actuator/env", "/actuator/configprops",
+                "/actuator/loggers", "/actuator/heapdump")) {
+            assertThat(get(endpoint, null).getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+            assertThat(get(endpoint, admin).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        }
+    }
+
     private Book catalogBook(String title, String category) {
         var book = new Book();
         book.setTitle(title);
