@@ -1,39 +1,60 @@
-import { useState } from "react";
-import { HistoryPage } from "./components/HistoryPage";
-import { Loans } from "./components/Loans";
+import { useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { useSession } from '../../Auth/Session';
+import { api } from '../../lib/api';
+import { useMutation, useResource } from '../../lib/useResource';
+import { Cover, Empty, Feedback, LoadError, Loading, PageHeader, Pagination } from '../Utils/Screen';
+import { LoanCard } from './components/LoanCard';
 
-export const ShelfPage = () => {
+function CurrentLoans() {
+    const { subject, token } = useSession();
+    const loans = useResource(subject ?? '', signal => api.loans(token, signal));
+    const mutation = useMutation();
+    return <>
+        <h2>Current loans</h2>
+        <Feedback error={mutation.error} notice={mutation.notice} />
+        {loans.result.state === 'loading' && <Loading label="Loading your loans…" />}
+        {loans.result.state === 'error' && <LoadError error={loans.result.error} retry={loans.refresh} />}
+        {loans.result.state === 'ready' && (loans.result.value.length > 0
+            ? <div className="record-list">{loans.result.value.map(loan => <LoanCard key={loan.book.id} loan={loan}
+                busy={mutation.busy || loans.refreshing}
+                returnBook={bookId => void mutation.run(() => api.changeLoan('return', bookId, token), 'Book returned.', loans.refresh)}
+                renewLoan={bookId => void mutation.run(() => api.changeLoan('renew/loan', bookId, token), 'Loan renewed.', loans.refresh)} />)}</div>
+            : <Empty>You have no active loans. <Link to="/search">Browse the catalog</Link></Empty>)}
+    </>;
+}
 
-    const [historyClick, setHistoryClick] = useState(false);
+function History() {
+    const [page, setPage] = useState(0);
+    const { subject, token } = useSession();
+    const history = useResource(JSON.stringify([subject, page]), signal => api.history(page, token, signal));
+    return <>
+        <h2>Borrowing history</h2>
+        {history.result.state === 'loading' && <Loading label="Loading your history…" />}
+        {history.result.state === 'error' && <LoadError error={history.result.error} retry={history.refresh} />}
+        {history.result.state === 'ready' && <>
+            {history.result.value.items.length ? <ul className="record-list">{history.result.value.items.map(item =>
+                <li className="surface record loan-card" key={item.id}>
+                    <div className="small-cover"><Cover title={item.title} image={item.img} decorative /></div>
+                    <div><h3>{item.title}</h3>{item.author && <p>{item.author}</p>}
+                        <p className="compact">Borrowed <time dateTime={item.checkoutDate}>{item.checkoutDate}</time></p>
+                        <p className="compact">Returned <time dateTime={item.returnedDate}>{item.returnedDate}</time></p>
+                    </div>
+                </li>)}</ul> : <Empty>You have no borrowing history yet.</Empty>}
+            <Pagination page={history.result.value} change={setPage} />
+        </>}
+    </>;
+}
 
-    return (
-        <div className='container'>
-            <div className='mt-3'>
-                <nav>
-                    <div className='nav nav-tabs' id='nav-tab' role='tablist'>
-                        <button onClick={() => setHistoryClick(false)} className='nav-link active' id='nav-loans-tab' data-bs-toggle='tab'
-                                data-bs-target='#nav-loans' type='button' role='tab' aria-controls='nav-loans'
-                                aria-selected='true'>
-                            Loans
-                        </button>
-                        <button onClick={() => setHistoryClick(true)} className='nav-link' id='nav-history-tab' data-bs-toggle='tab'
-                                data-bs-target='#nav-history' type='button' role='tab' aria-controls='nav-history'
-                                aria-selected='false'>
-                            Your History
-                        </button>
-                    </div>
-                </nav>
-                <div className='tab-content' id='nav-tabContent'>
-                    <div className='tab-pane fade show active' id='nav-loans' role='tabpanel'
-                         aria-labelledby='nav-loans-tab'>
-                        <Loans/>
-                    </div>
-                    <div className='tab-pane fade' id='nav-history' role='tabpanel'
-                         aria-labelledby='nav-history-tab'>
-                        {historyClick ? <HistoryPage/> : <></>}
-                    </div>
-                </div>
-            </div>
-        </div>
-    );
+export function ShelfPage() {
+    const [search] = useSearchParams();
+    const history = search.get('view') === 'history';
+    return <section className="shell page">
+        <PageHeader title="My shelf" description="Manage active loans or look up books you’ve returned." />
+        <nav className="section-nav" aria-label="Shelf views">
+            <Link to="/shelf" aria-current={history ? undefined : 'page'}>Current loans</Link>
+            <Link to="/shelf?view=history" aria-current={history ? 'page' : undefined}>Borrowing history</Link>
+        </nav>
+        {history ? <History /> : <CurrentLoans />}
+    </section>;
 }

@@ -1,52 +1,62 @@
 package com.example.LibraryEnd.service;
 
-import com.example.LibraryEnd.repository.ReviewRepository;
 import com.example.LibraryEnd.entity.Review;
+import com.example.LibraryEnd.repository.BookRepository;
+import com.example.LibraryEnd.repository.ReviewRepository;
 import com.example.LibraryEnd.requestmodels.ReviewRequest;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
-import java.sql.Date;
-import java.time.LocalDate;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
 @Service
-@Transactional
 public class ReviewService {
 
-    private ReviewRepository reviewRepository;
+    private final ReviewRepository reviews;
+    private final BookRepository books;
+    private final LockedBookInventory inventory;
 
-    @Autowired
-    public ReviewService(ReviewRepository reviewRepository) {
-        this.reviewRepository = reviewRepository;
+    public ReviewService(ReviewRepository reviews, BookRepository books, LockedBookInventory inventory) {
+        this.reviews = reviews;
+        this.books = books;
+        this.inventory = inventory;
     }
 
-    public void postReview(String userEmail, ReviewRequest reviewRequest) throws Exception {
-        Review validateReview = reviewRepository.findByUserEmailAndBookId(userEmail, reviewRequest.getBookId());
-        if (validateReview != null) {
-            throw new Exception("Review already created");
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public void postReview(String subject, ReviewRequest request) {
+        // Share the book lock with deletion so the FK and duplicate checks see committed state.
+        inventory.lock(request.bookId(), "Book not found");
+        if (reviews.findByUserEmailAndBookId(subject, request.bookId()) != null) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "You already rated this book");
         }
-
         Review review = new Review();
-        review.setBookId(reviewRequest.getBookId());
-        review.setRating(reviewRequest.getRating());
-        review.setUserEmail(userEmail);
-        if (reviewRequest.getReviewDescription().isPresent()) {
-            review.setReviewDescription(reviewRequest.getReviewDescription().map(
-                    Object::toString
-            ).orElse(null));
-        }
-        review.setDate(Date.valueOf(LocalDate.now()));
-        reviewRepository.save(review);
+        review.setBookId(request.bookId());
+        review.setRating(request.rating().doubleValue());
+        review.setUserEmail(subject);
+        review.setReviewDescription(request.reviewDescription());
+        reviews.save(review);
     }
 
-    public Boolean userReviewListed(String userEmail, Long bookId) {
-        Review validateReview = reviewRepository.findByUserEmailAndBookId(userEmail, bookId);
-        if (validateReview != null) {
-            return true;
-        } else {
-            return false;
-        }
+    @Transactional(readOnly = true)
+    public boolean userReviewListed(String subject, Long bookId) {
+        requireBook(bookId);
+        return reviews.findByUserEmailAndBookId(subject, bookId) != null;
     }
 
+    @Transactional(readOnly = true)
+    public ReviewRepository.RatingSummary summary(Long bookId) {
+        requireBook(bookId);
+        return reviews.summarize(bookId);
+    }
+
+    public void requireBook(Long bookId) {
+        if (bookId == null || bookId <= 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Book ID must be positive");
+        }
+        if (!books.existsById(bookId)) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Book not found");
+        }
+    }
 }

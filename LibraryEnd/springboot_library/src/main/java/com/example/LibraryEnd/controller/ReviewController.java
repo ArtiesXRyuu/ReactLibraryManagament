@@ -2,6 +2,8 @@ package com.example.LibraryEnd.controller;
 
 import java.util.Date;
 
+import jakarta.validation.Valid;
+
 import com.example.LibraryEnd.entity.Review;
 import com.example.LibraryEnd.repository.ReviewRepository;
 import com.example.LibraryEnd.requestmodels.ReviewRequest;
@@ -27,9 +29,18 @@ public class ReviewController {
 
     @GetMapping("/search/findByBookId")
     public EmbeddedPage<PublicReview> publicReviews(@RequestParam Long bookId, Pageable page) {
+        reviewService.requireBook(bookId);
         Pageable publishedPage = PageRequest.of(page.getPageNumber(), page.getPageSize(), Sort.by("id").descending());
         return EmbeddedPage.of("reviews", reviews.findByBookId(bookId, publishedPage).map(PublicReview::from));
     }
+
+    @GetMapping("/summary")
+    public RatingSummary ratingSummary(@RequestParam Long bookId) {
+        var summary = reviewService.summary(bookId);
+        return new RatingSummary(summary.getCount(), summary.getAverage());
+    }
+
+    public record RatingSummary(long count, Double average) {}
 
     @GetMapping("/secure/user/book")
     public Boolean reviewBookByUser(JwtAuthenticationToken principal, @RequestParam Long bookId) {
@@ -37,7 +48,7 @@ public class ReviewController {
     }
 
     @PostMapping("/secure")
-    public void postReview(JwtAuthenticationToken principal, @RequestBody ReviewRequest request) throws Exception {
+    public void postReview(JwtAuthenticationToken principal, @Valid @RequestBody ReviewRequest request) {
         reviewService.postReview(principal.getName(), request);
     }
 

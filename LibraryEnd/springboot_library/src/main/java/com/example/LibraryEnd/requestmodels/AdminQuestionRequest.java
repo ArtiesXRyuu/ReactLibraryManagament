@@ -1,11 +1,10 @@
 package com.example.LibraryEnd.requestmodels;
 
-import lombok.Data;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.Size;
 
-@Data
-public class AdminQuestionRequest {
-
-    private Long id;
-
-    private String response;
-}
+public record AdminQuestionRequest(
+        @NotNull @Positive Long id,
+        @NotBlank @Size(max = 5000) String response) {}

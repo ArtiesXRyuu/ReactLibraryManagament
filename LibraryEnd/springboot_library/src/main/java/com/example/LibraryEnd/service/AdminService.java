@@ -51,17 +51,15 @@ public class AdminService {
     }
 
     public void postBook(AddBookRequest request) {
-        if (request.getTitle() == null || request.getTitle().isBlank() || request.getCopies() < 0) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A title and nonnegative inventory are required");
-        }
+        BookCover.validate(request.img());
         Book book = new Book();
-        book.setTitle(request.getTitle());
-        book.setAuthor(request.getAuthor());
-        book.setDescription(request.getDescription());
-        book.setCopies(request.getCopies());
-        book.setCopiesAvailable(request.getCopies());
-        book.setCategory(request.getCategory());
-        book.setImg(request.getImg());
+        book.setTitle(request.title().strip());
+        book.setAuthor(request.author());
+        book.setDescription(request.description());
+        book.setCopies(request.copies());
+        book.setCopiesAvailable(request.copies());
+        book.setCategory(request.category());
+        book.setImg(request.img());
         books.save(book);
     }
 

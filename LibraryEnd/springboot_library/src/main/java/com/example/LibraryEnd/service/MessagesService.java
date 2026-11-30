@@ -1,42 +1,39 @@
 package com.example.LibraryEnd.service;
 
-
-import com.example.LibraryEnd.repository.MessageRepository;
 import com.example.LibraryEnd.entity.Message;
+import com.example.LibraryEnd.repository.MessageRepository;
 import com.example.LibraryEnd.requestmodels.AdminQuestionRequest;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
-import java.util.Optional;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
 @Service
-@Transactional
+@Transactional(isolation = Isolation.READ_COMMITTED)
 public class MessagesService {
 
-    private final MessageRepository messageRepository;
+    private final MessageRepository messages;
 
-    @Autowired
-    public MessagesService(MessageRepository messageRepository) {
-        this.messageRepository = messageRepository;
+    public MessagesService(MessageRepository messages) {
+        this.messages = messages;
     }
 
-    public void postMessage(String title, String question, String userEmail) {
-        Message message = new Message(title, question);
-        message.setUserEmail(userEmail);
-        messageRepository.save(message);
+    public void postMessage(String title, String question, String subject) {
+        Message message = new Message(title.strip(), question.strip());
+        message.setUserEmail(subject);
+        messages.save(message);
     }
 
-    public void putMessage(AdminQuestionRequest adminQuestionRequest, String userEmail) throws Exception {
-        Optional<Message> message = messageRepository.findById(adminQuestionRequest.getId());
-        if (!message.isPresent()) {
-            throw new Exception("Message not found");
+    public void putMessage(AdminQuestionRequest request, String subject) {
+        Message message = messages.findByIdForUpdate(request.id())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Message not found"));
+        if (message.isClosed()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "This message already has a response");
         }
-
-        message.get().setAdminEmail(userEmail);
-        message.get().setResponse(adminQuestionRequest.getResponse());
-        message.get().setClosed(true);
-        messageRepository.save(message.get());
+        message.setAdminEmail(subject);
+        message.setResponse(request.response().strip());
+        message.setClosed(true);
     }
-
 }

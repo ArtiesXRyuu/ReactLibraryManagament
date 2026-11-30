@@ -21,6 +21,7 @@ public interface BookRepository extends JpaRepository<Book, Long> {
 
     @Override
     @RestResource(exported = true)
+    @Query("select book from Book book order by book.id")
     Page<Book> findAll(Pageable pageable);
 
     @Override
@@ -32,11 +33,15 @@ public interface BookRepository extends JpaRepository<Book, Long> {
     @Query("select book from Book book where book.id = :id")
     Optional<Book> findByIdForUpdate(@Param("id") Long id);
 
-    @RestResource(exported = true)
-    Page<Book> findByTitleContaining(@Param("title") String title, Pageable pageable);
+    @RestResource(path = "findByTitleContaining", rel = "findByTitleContaining")
+    Page<Book> findByTitleContainingOrderByIdAsc(@Param("title") String title, Pageable pageable);
 
-    @RestResource(exported = true)
-    Page<Book> findByCategory(@Param("category") String category, Pageable pageable);
+    @RestResource(path = "findByCategory", rel = "findByCategory")
+    Page<Book> findByCategoryOrderByIdAsc(@Param("category") String category, Pageable pageable);
+
+    @RestResource(path = "findByTitleContainingAndCategory", rel = "findByTitleContainingAndCategory")
+    Page<Book> findByTitleContainingAndCategoryOrderByIdAsc(
+            @Param("title") String title, @Param("category") String category, Pageable pageable);
 
     @RestResource(exported = false)
     @Query("select o from Book o where id in :book_ids")

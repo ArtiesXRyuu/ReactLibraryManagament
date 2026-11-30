@@ -51,7 +51,8 @@ public class SecurityConfiguration {
                 .authorizeHttpRequests(access -> access
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/books", "/api/books/search/findByTitleContaining",
-                                "/api/books/search/findByCategory", "/api/reviews/search/findByBookId").permitAll()
+                                "/api/books/search/findByCategory", "/api/books/search/findByTitleContainingAndCategory",
+                                "/api/reviews/search/findByBookId", "/api/reviews/summary").permitAll()
                         .requestMatchers(RegexRequestMatcher.regexMatcher(HttpMethod.GET,
                                 "/api/books/[0-9]+(?:\\?.*)?")).permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/admin/secure/add/book").hasRole("ADMIN")

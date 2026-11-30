@@ -1,56 +1,25 @@
-import React, { useState } from 'react';
-import { StarsReview } from './StarsReview';
+import { useId, type FormEvent } from 'react';
 
-export const LeaveAReview: React.FC<{ submitReview: any }> = (props) => {
-
-    const [starInput, setStarInput] = useState(0);
-    const [displayInput, setDisplayInput] = useState(false);
-    const [reviewDescription, setReviewDescription] = useState('');
-
-    function starValue(value: number) {
-        setStarInput(value);
-        setDisplayInput(true);
+export function LeaveAReview({ submitReview, busy }: {
+    submitReview: (rating: number, text: string) => void;
+    busy?: boolean;
+}) {
+    const id = useId();
+    function submit(event: FormEvent<HTMLFormElement>) {
+        event.preventDefault();
+        const values = new FormData(event.currentTarget);
+        const rating = values.get('rating');
+        if (rating !== null && rating !== '') submitReview(Number(rating), String(values.get('text') ?? '').trim());
     }
-
-    return (
-        <div className='dropdown' style={{ cursor: 'pointer' }}>
-            <h5 className='dropdown-toggle' id='dropdownMenuButton1' data-bs-toggle='dropdown'>
-                Leave a review?
-            </h5>
-            <ul id='submitReviewRating' className='dropdown-menu' aria-labelledby='dropdownMenuButton1'>
-                <li><button onClick={() => starValue(0)} className='dropdown-item'>0 star</button></li>
-                <li><button onClick={() => starValue(.5)} className='dropdown-item'>.5 star</button></li>
-                <li><button onClick={() => starValue(1)} className='dropdown-item'>1 star</button></li>
-                <li><button onClick={() => starValue(1.5)} className='dropdown-item'>1.5 star</button></li>
-                <li><button onClick={() => starValue(2)} className='dropdown-item'>2 star</button></li>
-                <li><button onClick={() => starValue(2.5)} className='dropdown-item'>2.5 star</button></li>
-                <li><button onClick={() => starValue(3)} className='dropdown-item'>3 star</button></li>
-                <li><button onClick={() => starValue(3.5)} className='dropdown-item'>3.5 star</button></li>
-                <li><button onClick={() => starValue(4)} className='dropdown-item'>4 star</button></li>
-                <li><button onClick={() => starValue(4.5)} className='dropdown-item'>4.5 star</button></li>
-                <li><button onClick={() => starValue(5)} className='dropdown-item'>5 star</button></li>
-            </ul>
-            <StarsReview rating={starInput} size={32}/>
-
-            {displayInput &&
-                <form method='POST' action='#'>
-                    <hr/>
-
-                    <div className='mb-3'>
-                        <label className='form-label' htmlFor='submitReviewDescription'>
-                            Description (kept private)
-                        </label>
-                        <textarea className='form-control' id='submitReviewDescription' placeholder='Optional'
-                                  rows={3} onChange={e => setReviewDescription(e.target.value)}>
-                        </textarea>
-                    </div>
-
-                    <div>
-                        <button type='button' onClick={() => props.submitReview(starInput, reviewDescription)} className='btn btn-primary mt-3'>Submit Review</button>
-                    </div>
-                </form>
-            }
-
-        </div>
-    );
+    return <form className="library-form" onSubmit={submit}>
+        <div><label className="form-label" htmlFor={`${id}-rating`}>Rating out of 5</label>
+            <select className="form-select" name="rating" id={`${id}-rating`} defaultValue="" required>
+                <option value="" disabled>Select a rating</option>
+                {[0, 1, 2, 3, 4, 5].map(rating => <option key={rating} value={rating}>{rating}</option>)}
+            </select></div>
+        <div><label className="form-label" htmlFor={`${id}-text`}>Private notes (optional)</label>
+            <textarea className="form-control" rows={3} id={`${id}-text`} name="text" maxLength={4000} />
+            <small className="muted">Only the rating is shown publicly.</small></div>
+        <div><button className="btn btn-outline-secondary" type="submit" disabled={busy}>Submit rating</button></div>
+    </form>;
 }

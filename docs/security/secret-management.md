@@ -2,7 +2,7 @@
 
 ## Backend configuration
 
-Spring Boot 3.2 reads database settings from its standard external configuration sources. The runtime must supply all three settings before the application can initialize its datasource.
+Spring Boot reads database settings from its standard external configuration sources. The runtime must supply all three settings before the application can initialize its datasource.
 
 | Environment variable | Spring property | Purpose |
 | --- | --- | --- |
@@ -39,7 +39,7 @@ Use properly shell-quoted values. The template uses a reserved hostname and empt
 
 ## Frontend configuration
 
-Create React App reads supported dotenv files associated with its own project directory and substitutes `REACT_APP_*` values into browser-delivered assets. The root backend template is for the shell workflow above. Treat every `REACT_APP_*` value as public browser-visible configuration. Public OAuth client IDs, issuer URLs, redirect URLs, and API base URLs can appear in a bundle. Database passwords, OAuth client secrets, API tokens, and private keys must stay server-side. The public OAuth values have `REACT_APP_OIDC_*` overrides.
+Vite reads the dotenv files in `frontend_1` and embeds `VITE_*` settings in the browser bundle. Treat those settings as public. OAuth client IDs, issuer and API origins, and the OAuth audience are browser configuration. Database credentials, OAuth client secrets, API tokens, and private keys belong in protected server-side settings. The [frontend environment example](../../frontend_1/.env.example) lists the supported keys.
 
 ## Historical exposure and rotation
 

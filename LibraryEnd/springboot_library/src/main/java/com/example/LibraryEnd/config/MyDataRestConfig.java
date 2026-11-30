@@ -13,6 +13,7 @@ public class MyDataRestConfig implements RepositoryRestConfigurer {
     @Override
     public void configureRepositoryRestConfiguration(RepositoryRestConfiguration config, CorsRegistry cors) {
         config.disableDefaultExposure();
+        config.setMaxPageSize(50);
         config.exposeIdsFor(Book.class);
         HttpMethod[] writes = {HttpMethod.POST, HttpMethod.PUT, HttpMethod.PATCH, HttpMethod.DELETE};
         config.getExposureConfiguration()

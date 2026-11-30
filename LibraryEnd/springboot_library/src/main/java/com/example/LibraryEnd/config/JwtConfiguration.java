@@ -2,21 +2,23 @@ package com.example.LibraryEnd.config;
 
 import java.net.URI;
 import java.net.http.HttpClient;
+import java.text.ParseException;
 import java.time.Duration;
 import java.util.Map;
 
-import com.nimbusds.jose.JOSEObjectType;
-import com.nimbusds.jose.proc.DefaultJOSEObjectTypeVerifier;
+import com.nimbusds.jwt.SignedJWT;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
-import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
 import org.springframework.security.oauth2.core.OAuth2Error;
 import org.springframework.security.oauth2.core.OAuth2TokenValidatorResult;
 import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtClaimNames;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.jwt.JwtIssuerValidator;
+import org.springframework.security.oauth2.jwt.JwtTypeValidator;
 import org.springframework.security.oauth2.jwt.JwtValidators;
 import org.springframework.security.oauth2.jwt.MappedJwtClaimSetConverter;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
@@ -52,16 +54,16 @@ class JwtConfiguration {
         NimbusJwtDecoder decoder = NimbusJwtDecoder.withIssuerLocation(issuer)
                 .restOperations(discovery)
                 .jwsAlgorithm(SignatureAlgorithm.RS256)
-                .jwtProcessorCustomizer(processor -> processor.setJWSTypeVerifier(
-                        new DefaultJOSEObjectTypeVerifier<>(JOSEObjectType.JWT, new JOSEObjectType("at+jwt"))))
+                .validateType(false)
                 .build();
         decoder.setClaimSetConverter(MappedJwtClaimSetConverter.withDefaults(Map.of(
                 JwtClaimNames.SUB, value -> value)));
-        decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(
-                JwtValidators.createDefaultWithIssuer(issuer),
+        decoder.setJwtValidator(JwtValidators.createDefaultWithValidators(
+                new JwtIssuerValidator(issuer), new JwtTypeValidator("JWT", "at+jwt"),
                 jwt -> {
-                    Object rawSubject = jwt.getClaims().get(JwtClaimNames.SUB);
+                    Object rawSubject = signedSubject(jwt);
                     if (rawSubject instanceof String subject && StringUtils.hasText(subject)
+                            && subject.equals(jwt.getClaims().get(JwtClaimNames.SUB))
                             && subject.length() <= 45 && subject.chars().allMatch(ch -> ch >= 0x20 && ch <= 0x7e)
                             && jwt.getExpiresAt() != null && jwt.getAudience() != null
                             && jwt.getAudience().contains(audience) && !jwt.getAudience().contains(clientId)) {
@@ -70,5 +72,15 @@ class JwtConfiguration {
                     return OAuth2TokenValidatorResult.failure(new OAuth2Error("invalid_token"));
                 }));
         return decoder;
+    }
+
+    private static Object signedSubject(Jwt jwt) {
+        // Nimbus can normalize a numeric subject to a string. Require a JSON string in the signed payload.
+        try {
+            var claims = SignedJWT.parse(jwt.getTokenValue()).getPayload().toJSONObject();
+            return claims == null ? null : claims.get(JwtClaimNames.SUB);
+        } catch (ParseException invalidToken) {
+            return null;
+        }
     }
 }

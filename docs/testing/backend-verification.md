@@ -2,7 +2,7 @@
 
 ## Requirements
 
-Use a full JDK 21 and Maven 3.9.5. The Maven Wrapper selects that distribution and can be invoked with Bash on Linux. Maven Surefire, managed by Spring Boot 3.2.0, executes the six JUnit 5 test classes in the Maven `test` phase. There is no Failsafe split. Spring Boot's repackage goal runs during `package` and `verify` includes both phases.
+Use a full JDK 21 and Maven 3.9.5. The Maven Wrapper selects that distribution and can be invoked with Bash on Linux. Maven Surefire, managed by Spring Boot 4.1.3, executes the six JUnit test classes in the Maven `test` phase. There is no Failsafe split. Spring Boot's repackage goal runs during `package` and `verify` includes both phases.
 
 The verification helper also requires Bash, a running Docker engine usable without elevation, Python 3.11 or newer, OpenSSL, and curl. Run the helper on Linux from the backend directory.
 
@@ -40,11 +40,13 @@ The discovery server publishes synthetic metadata and the public JWKS for a sepa
 
 - `RequiredDataSourceConfigurationTests` runs six checks for environment and mounted settings, missing settings, and blank values. It does not initialize a datasource.
 - `MySqlPersistenceTests` runs three rollback-scoped tests for schema initialization, history snapshots and subject separation, the return flow, image and rating mappings, and deletion queries. It requires the disposable MySQL settings.
-- `DemoApplicationTests` explicitly selects `LibraryEndApplication`, fixing the package discovery failure. The test loads the real web context with the disposable services and issues real HTTP requests with signed synthetic JWTs. Its 28 cases cover public catalog, JWT rejection, admin enforcement, ownership, Data REST restrictions, CORS and book deletion with active loans.
+- `DemoApplicationTests` explicitly selects `LibraryEndApplication`, fixing the package discovery failure. The test loads the real web context with the disposable services and issues real HTTP requests with signed synthetic JWTs. Its 33 cases cover public catalog, JWT rejection, admin enforcement, ownership, Data REST restrictions, CORS, Turkish catalog filtering, request validation, ratings, single-response messaging, and book deletion with active loans.
 
-The helper verifies `target/demo-0.0.1-SNAPSHOT.jar` has the expected Boot launcher and start class, packaged application classes, the datasource initializer registration, and nested libraries. It prints the actual size and SHA-256 of that build. An initial launch with the mandatory datasource settings absent must exit before opening a connection pool. The helper then supplies the same disposable services to `java -jar`, waits for the JDBC connection, five JPA repositories, Hibernate initialization, and a random-port HTTP startup, then confirms catalog HTTP 200, anonymous history HTTP 401, signed subject history HTTP 200, normal-user queue HTTP 403, and admin queue HTTP 200. It requests shutdown and checks that the datasource pool closes. The JAR requests and integration tests exercise genuine synthetic signatures and existing HTTP handlers. External login and production tenant settings remain unverified.
+The helper verifies `target/demo-0.0.1-SNAPSHOT.jar` has the expected Boot launcher and start class, packaged application classes, the datasource initializer registration, and nested libraries. It prints the actual size and SHA-256 of that build. An initial launch with the mandatory datasource settings absent must exit before opening a connection pool. The helper then supplies the same disposable services to `java -jar`, waits for the JDBC connection, five JPA repositories, Hibernate initialization, and a random-port HTTP startup, then confirms catalog HTTP 200, anonymous history HTTP 401, signed subject history HTTP 200, normal-user queue HTTP 403, and admin queue HTTP 200. It also checks the loan lifecycle, borrower policies, rating privacy and duplicate handling, and single-response administrator messaging. It requests shutdown and checks that the datasource pool closes. The JAR requests and integration tests exercise genuine synthetic signatures and existing HTTP handlers. External login and production tenant settings remain unverified.
 
 In Stage 04.2, `MySqlMigrationTests` adds 12 cases for new schema initialization, guarded legacy upgrades, invalid data, checksum validation, constraints, Unicode, byte preservation, a synthetic demo seed, and optimizer plans. The helper exercises the packaged read-only baseline check and the explicit baseline command against an additional legacy fixture. It also verifies that the packaged application's startup has no pending migrations. See the [migration guide](../database/migration-guide.md).
+
+`LoanConcurrencyTests` observes genuine MySQL waits on separate transactions. Its 27 cases include concurrent rating creation, book deletion and review creation, and administrative replies. See [application modernization](../architecture/application-modernization.md).
 
 ## Cleanup, platform support, and troubleshooting
 
@@ -77,3 +79,7 @@ The offline verifier completed with 64 passing tests and no failures, errors or 
 ## Stage 04.4 results
 
 The full offline verifier ran 88 passing cases with no failures, errors or skips, and verified Flyway V1–V5 on startup. Signed JAR smoke tests exercise the standard, student, and academic policy, checkout dates and return. TypeScript, five frontend tests and the build passed. See [Borrowing policy verification](business-rule-verification.md).
+
+## Combined Stage 04 results
+
+The isolated verifier completed `clean verify` and the expanded executable JAR checks on Spring Boot 4.1.3 with exit 0. All 96 tests passed with zero failures, errors, or skips. The 22 frontend tests, strict TypeScript check, production build, and Chromium smoke checks passed. See [application modernization](../architecture/application-modernization.md) for verification scope and external-provider limits.

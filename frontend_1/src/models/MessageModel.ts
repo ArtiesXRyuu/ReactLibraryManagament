@@ -1,15 +1,7 @@
-class MessageModel {
+export default interface Message {
+    id: number;
     title: string;
     question: string;
-    id?: number;
-    userEmail?: string;
-    adminEmail?: string;
-    response?: string;
-    closed?: boolean;
-    constructor(title: string, question: string) {
-        this.title = title;
-        this.question = question;
-    }
+    response: string | null;
+    closed: boolean;
 }
-
-export default MessageModel;

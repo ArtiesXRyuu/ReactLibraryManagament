@@ -138,8 +138,8 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from zipfile import ZipFile
 
-expected = {"com.example.demo.DemoApplicationTests": 28,
-            "com.example.demo.LoanConcurrencyTests": 24,
+expected = {"com.example.demo.DemoApplicationTests": 33,
+            "com.example.demo.LoanConcurrencyTests": 27,
             "com.example.LibraryEnd.service.LoanPolicyTests": 14,
             "com.example.LibraryEnd.migration.MySqlMigrationTests": 13,
             "com.example.LibraryEnd.config.RequiredDataSourceConfigurationTests": 6,
@@ -284,7 +284,8 @@ for path, bearer, expected in (
     request("GET", path, bearer, expected)
 
 title = "JAR transactional smoke"
-request("POST", "/api/admin/secure/add/book", admin_token, 200, {"title": title, "copies": 1})
+request("POST", "/api/admin/secure/add/book", admin_token, 200, {"title": title, "copies": 1, "author": "Test author", "category": "FE",
+                                                         "description": "Isolated verification sample."})
 search = "/api/books/search/findByTitleContaining?" + urllib.parse.urlencode({"title": title})
 book, = request("GET", search, None, 200)["_embedded"]["books"]
 book_id = book["id"]
@@ -314,6 +315,29 @@ for claim, category, days in ((None, "STANDARD", 7), ("student-test", "STUDENT",
         sys.exit("JAR persisted an unexpected due date")
     request("PUT", f"/api/books/secure/return?bookId={book_id}", borrower, 200)
     print(f"Executable JAR policy {category}: {days} days, due date and return verified")
+
+
+review_path = "/api/reviews/secure"
+request("POST", review_path, user_token, 200, {"bookId": book_id, "rating": 4.5, "reviewDescription": "Private fixture notes"})
+request("POST", review_path, user_token, 409, {"bookId": book_id, "rating": 3})
+summary = request("GET", f"/api/reviews/summary?bookId={book_id}", None, 200)
+if summary != {"count": 1, "average": 4.5}:
+    sys.exit("JAR returned an unexpected rating summary")
+ratings = request("GET", f"/api/reviews/search/findByBookId?bookId={book_id}", None, 200)["_embedded"]["reviews"]
+if any(set(review) - {"id", "bookId", "date", "rating"} for review in ratings):
+    sys.exit("JAR published private review fields")
+
+message_title = "Isolated JAR message"
+request("POST", "/api/messages/secure/add/message", user_token, 200, {"title": message_title, "question": "Verification question?"})
+queue = request("GET", "/api/messages/secure/admin/queue", admin_token, 200)["_embedded"]["messages"]
+message, = (entry for entry in queue if entry["title"] == message_title)
+reply = {"id": message["id"], "response": "Verification reply."}
+request("PUT", "/api/messages/secure/admin/message", user_token, 403, reply)
+request("PUT", "/api/messages/secure/admin/message", admin_token, 200, reply)
+request("PUT", "/api/messages/secure/admin/message", admin_token, 409, reply)
+mine = request("GET", "/api/messages/secure/mine", user_token, 200)["_embedded"]["messages"]
+if not any(entry["id"] == message["id"] and entry["closed"] and entry["response"] == reply["response"] for entry in mine):
+    sys.exit("JAR did not persist the single administrative reply")
 
 
 PYTHON

@@ -1,13 +1,14 @@
+import { test, vi, expect } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { CheckoutAndReviewBox } from './CheckoutAndReviewBox';
-import { LoansModal } from '../ShelfPage/components/LoansModal';
+import { LoanCard } from '../ShelfPage/components/LoanCard';
 import { loanErrorMessage } from '../../lib/loanErrors';
 
 test('checkout availability and display follow the server policy values', () => {
-    const checkoutBook = jest.fn();
-    const props = {mobile: false, isAuthenticated: true, isCheckedOut: false, checkoutBook,
-        isReviewLeft: true, submitReview: jest.fn()};
+    const checkoutBook = vi.fn();
+    const props = {book: {id: 1, title: 'Example', copies: 2, copiesAvailable: 1}, isAuthenticated: true, isCheckedOut: false, checkoutBook,
+        isReviewLeft: true, submitReview: vi.fn()};
     const policy = {category: 'STUDENT' as const, loanDays: 27, activeLoans: 5, maxActiveLoans: 8, remainingCapacity: 3};
     const {rerender} = render(<MemoryRouter><CheckoutAndReviewBox {...props} loanPolicy={policy}/></MemoryRouter>);
     expect(screen.getByText('5/8')).toBeTruthy();
@@ -22,11 +23,11 @@ test('checkout availability and display follow the server policy values', () => 
 });
 
 test('shelf renders the persisted due date without a client-side weekend adjustment', () => {
-    const {container} = render(<LoansModal mobile={false} renewLoan={jest.fn()} returnBook={jest.fn()}
-        shelfCurrentLoan={{book: {id: 1, title: 'Example', img: 'data:image/png;base64,AA=='},
-            dueDate: '2024-03-02', daysLeft: -1}}/>);
+    const {container} = render(<MemoryRouter><LoanCard renewLoan={vi.fn()} returnBook={vi.fn()}
+        loan={{book: {id: 1, title: 'Example', img: 'data:image/png;base64,AA=='},
+            dueDate: '2024-03-02', daysLeft: -1}}/></MemoryRouter>);
     expect(container.querySelector('time')?.getAttribute('datetime')).toBe('2024-03-02');
-    expect(screen.getByText('Past due by 1 days.')).toBeTruthy();
+    expect(screen.getByText('Past due by 1 day.')).toBeTruthy();
 });
 
 test('limit and overdue conflicts have separate safe messages', async () => {

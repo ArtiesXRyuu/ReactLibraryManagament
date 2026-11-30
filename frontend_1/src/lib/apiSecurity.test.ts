@@ -1,3 +1,4 @@
+import { it, expect } from 'vitest';
 import { hasAdminAccess, privateRequestError } from './apiSecurity';
 
 it('requires an authenticated access token with the exact admin claim for the admin UI', () => {

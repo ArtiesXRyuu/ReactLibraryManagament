@@ -44,7 +44,7 @@ class MySqlMigrationTests {
         try {
             var result = flyway.validateWithResult();
             assertThat(result.validationSuccessful).isFalse();
-            assertThat(result.invalidMigrations).anyMatch(item -> item.errorDetails.errorCode.name().equals("CHECKSUM_MISMATCH"));
+            assertThat(result.invalidMigrations).anyMatch(item -> item.errorDetails.errorCode == org.flywaydb.core.api.CoreErrorCode.CHECKSUM_MISMATCH);
         } finally {
             database.jdbc().update("update flyway_schema_history set checksum = checksum - 1 where version = '4'");
         }

@@ -1,5 +1,8 @@
 package com.example.demo;
 
+import java.net.URI;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.security.KeyPairGenerator;
 import java.security.interfaces.RSAPrivateKey;
 import java.time.Instant;
@@ -18,8 +21,8 @@ import com.example.LibraryEnd.repository.CheckoutRepository;
 import com.example.LibraryEnd.repository.HistoryRepository;
 import com.example.LibraryEnd.repository.MessageRepository;
 import com.example.LibraryEnd.repository.ReviewRepository;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.PlainJWT;
@@ -32,7 +35,8 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.resttestclient.TestRestTemplate;
+import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureTestRestTemplate;
 import org.springframework.http.*;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -41,6 +45,7 @@ import org.springframework.test.context.DynamicPropertySource;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+@AutoConfigureTestRestTemplate
 @SpringBootTest(classes = LibraryEndApplication.class,
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {
@@ -94,7 +99,7 @@ class DemoApplicationTests {
         database.update("delete from history where user_email in (?, ?)", SUBJECT_A, SUBJECT_B);
         database.update("delete from messages where user_email in (?, ?)", SUBJECT_A, SUBJECT_B);
         database.update("delete from review where user_email in (?, ?)", SUBJECT_A, SUBJECT_B);
-        database.update("delete from book where title = ?", BOOK_TITLE);
+        database.update("delete from book where title = ? or title like ?", BOOK_TITLE, "Stage 04 MOD %");
     }
 
     @Test
@@ -131,10 +136,11 @@ class DemoApplicationTests {
     @ParameterizedTest
     @ValueSource(strings = {"bad-signature", "expired", "future", "issuer", "audience", "unsigned",
             "prohibited-algorithm", "id-token", "client-and-api-audience", "empty-subject", "numeric-subject",
-            "missing-expiry", "oversized-subject"})
+            "missing-expiry", "oversized-subject", "type"})
     void rejectsInvalidTokens(String scenario) throws Exception {
         var claims = claims(SUBJECT_A, null);
         JWSAlgorithm algorithm = JWSAlgorithm.RS256;
+        String type = "JWT";
         RSAPrivateKey key = signingKey;
         switch (scenario) {
             case "bad-signature" -> {
@@ -153,11 +159,12 @@ class DemoApplicationTests {
             case "numeric-subject" -> claims.claim("sub", 42);
             case "oversized-subject" -> claims.subject("x".repeat(46));
             case "missing-expiry" -> claims.expirationTime(null);
+            case "type" -> type = "unrelated";
             case "unsigned" -> { }
             default -> throw new IllegalArgumentException("Unknown test case");
         }
         String token = scenario.equals("unsigned") ? new PlainJWT(claims.build()).serialize()
-                : IsolatedHttpFixture.sign(claims.build(), key, algorithm, "JWT");
+                : IsolatedHttpFixture.sign(claims.build(), key, algorithm, type);
         var response = get(HISTORY, token);
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
         assertThat(response.getHeaders().getFirst(HttpHeaders.WWW_AUTHENTICATE)).isEqualTo("Bearer");
@@ -328,6 +335,144 @@ class DemoApplicationTests {
         var disallowed = http.exchange("/api/books", HttpMethod.GET, new HttpEntity<>(headers), String.class);
         assertThat(disallowed.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
         assertThat(disallowed.getHeaders().getAccessControlAllowOrigin()).isNull();
+    }
+
+    @Test
+    void catalogSearchIsUnicodeSafeDeterministicPaginatedAndFiltersLiteralWildcards() throws Exception {
+        Book first = catalogBook("Stage 04 MOD Işığın İzi + % _ 1", "Bilgi");
+        Book second = catalogBook("Stage 04 MOD Işığın İzi + % _ 2", "Bilgi");
+        catalogBook("Stage 04 MOD Işığın İzi + abc 3", "Bilgi");
+        catalogBook("Stage 04 MOD Işığın İzi + % _ 4", "Diğer");
+        String title = URLEncoder.encode("Işığın İzi + % _", StandardCharsets.UTF_8);
+        String search = "/api/books/search/findByTitleContainingAndCategory?title=" + title + "&category=Bilgi";
+        for (int page = 0; page < 2; page++) {
+            var response = http.exchange(URI.create(http.getRootUri() + search + "&size=1&page=" + page),
+                    HttpMethod.GET, HttpEntity.EMPTY, String.class);
+            assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+            JsonNode result = json.readTree(response.getBody());
+            assertThat(result.path("page").path("totalElements").asInt()).isEqualTo(2);
+            assertThat(result.path("page").path("totalPages").asInt()).isEqualTo(2);
+            assertThat(result.path("_embedded").path("books").get(0).path("id").asLong())
+                    .isEqualTo(page == 0 ? first.getId() : second.getId());
+        }
+        assertThat(json.readTree(get("/api/books?size=999", null).getBody()).path("page").path("size").asInt()).isEqualTo(50);
+        assertThat(get("/api/books/" + Long.MAX_VALUE, null).getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+    }
+
+    @Test
+    void ratingsValidateInputAndSummarizeAllRowsWithoutPublishingPrivateFields() throws Exception {
+        var book = book();
+        long id = book.getId();
+        String summary = "/api/reviews/summary?bookId=" + id;
+        String endpoint = "/api/reviews/secure";
+        String member = access(SUBJECT_A, null);
+        String other = access(SUBJECT_B, null);
+        var empty = json.readTree(get(summary, null).getBody());
+        assertThat(empty.path("count").asLong()).isZero();
+        assertThat(empty.path("average").isNull()).isTrue();
+        assertThat(call(endpoint, HttpMethod.POST, null, Map.of("bookId", id, "rating", 5)).getStatusCode())
+                .isEqualTo(HttpStatus.UNAUTHORIZED);
+        for (Map<String, ?> invalid : List.<Map<String, ?>>of(Map.of("bookId", id), Map.of("bookId", id, "rating", 5.01),
+                Map.of("bookId", id, "rating", -1), Map.of("bookId", 0, "rating", 4),
+                Map.of("bookId", id, "rating", 4.251),
+                Map.of("bookId", id, "rating", 2, "reviewDescription", "x".repeat(4001)))) {
+            assertThat(call(endpoint, HttpMethod.POST, member, invalid).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        }
+        assertThat(call(endpoint, HttpMethod.POST, member, Map.of("bookId", Long.MAX_VALUE, "rating", 4)).getStatusCode())
+                .isEqualTo(HttpStatus.NOT_FOUND);
+        assertThat(reviews.findByBookId(id, org.springframework.data.domain.PageRequest.of(0, 5))).isEmpty();
+        assertThat(call(endpoint, HttpMethod.POST, member,
+                Map.of("bookId", id, "rating", 0, "reviewDescription", "private notes", "userEmail", SUBJECT_B)).getStatusCode())
+                .isEqualTo(HttpStatus.OK);
+        assertThat(call(endpoint, HttpMethod.POST, member, Map.of("bookId", id, "rating", 5)).getStatusCode())
+                .isEqualTo(HttpStatus.CONFLICT);
+        assertThat(call(endpoint, HttpMethod.POST, other, Map.of("bookId", id, "rating", 4.50)).getStatusCode())
+                .isEqualTo(HttpStatus.OK);
+        var reviewsPage = get("/api/reviews/search/findByBookId?bookId=" + id + "&size=1", null);
+        assertThat(reviewsPage.getBody()).doesNotContain("private notes", SUBJECT_A, SUBJECT_B);
+        assertThat(json.readTree(reviewsPage.getBody()).path("page").path("totalElements").asInt()).isEqualTo(2);
+        var rating = json.readTree(get(summary, null).getBody());
+        assertThat(rating.path("count").asInt()).isEqualTo(2);
+        assertThat(rating.path("average").asDouble()).isEqualTo(2.25);
+        assertThat(reviews.findByUserEmailAndBookId(SUBJECT_A, id).getReviewDescription()).isEqualTo("private notes");
+    }
+
+    @Test
+    void messageValidationAndSingleResponsePreserveOwnershipAndState() throws Exception {
+        String user = access(SUBJECT_A, null);
+        String other = access(SUBJECT_B, null);
+        String admin = access("fixture|admin", "admin");
+        String send = "/api/messages/secure/add/message";
+        String reply = "/api/messages/secure/admin/message";
+        for (Map<String, ?> invalid : List.<Map<String, ?>>of(Map.of("title", "Missing question"),
+                Map.of("title", " ", "question", "Text"), Map.of("title", "x".repeat(46), "question", "Text"),
+                Map.of("title", "Subject", "question", "x".repeat(5001)))) {
+            assertThat(call(send, HttpMethod.POST, user, invalid).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        }
+        assertThat(json.readTree(get(MESSAGES, user).getBody()).path("page").path("totalElements").asInt()).isZero();
+        assertThat(call(send, HttpMethod.POST, user, Map.of("title", "Kütüphane", "question", "Çalışma saatleri?",
+                "adminEmail", SUBJECT_B, "response", "forged response", "closed", true, "userEmail", SUBJECT_B)).getStatusCode())
+                .isEqualTo(HttpStatus.OK);
+        var response = json.readTree(get(MESSAGES + "?size=1000", user).getBody());
+        var message = response.path("_embedded").path("messages").get(0);
+        long id = message.path("id").asLong();
+        assertThat(response.path("page").path("size").asInt()).isEqualTo(50);
+        assertThat(message.path("closed").asBoolean()).isFalse();
+        assertThat(message.path("response").isNull()).isTrue();
+        assertThat(messages.findById(id).orElseThrow().getAdminEmail()).isNull();
+        assertThat(get(MESSAGES, other).getBody()).doesNotContain("Kütüphane");
+        assertThat(get(QUEUE, admin).getBody()).contains("Kütüphane").doesNotContain(SUBJECT_A, "userEmail", "adminEmail");
+        assertThat(call(reply, HttpMethod.PUT, admin, Map.of("id", id, "response", " ")).getStatusCode())
+                .isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(call(reply, HttpMethod.PUT, admin, Map.of("id", Long.MAX_VALUE, "response", "Valid reply")).getStatusCode())
+                .isEqualTo(HttpStatus.NOT_FOUND);
+        assertThat(messages.findById(id).orElseThrow().isClosed()).isFalse();
+        assertThat(call(reply, HttpMethod.PUT, admin, Map.of("id", id, "response", "Library reply",
+                "adminEmail", SUBJECT_B)).getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(call(reply, HttpMethod.PUT, admin, Map.of("id", id, "response", "Overwrite")).getStatusCode())
+                .isEqualTo(HttpStatus.CONFLICT);
+        assertThat(messages.findById(id).orElseThrow().getAdminEmail()).isEqualTo("fixture|admin");
+        assertThat(get(QUEUE, admin).getBody()).doesNotContain("Kütüphane");
+        assertThat(get(MESSAGES, user).getBody()).contains("Library reply").doesNotContain("Overwrite", "fixture|admin");
+    }
+
+    @Test
+    void bookCreationUsesValidatedFieldsAndNeverAcceptsClientAvailability() throws Exception {
+        String admin = access("fixture|admin", "admin");
+        String user = access(SUBJECT_A, null);
+        String endpoint = "/api/admin/secure/add/book";
+        String title = "Stage 04 MOD Yönetim";
+        assertThat(call(endpoint, HttpMethod.POST, user, Map.of("title", title, "copies", 1)).getStatusCode())
+                .isEqualTo(HttpStatus.FORBIDDEN);
+        for (Map<String, ?> invalid : List.<Map<String, ?>>of(Map.of("title", title), Map.of("title", title, "copies", -1),
+                Map.of("title", title, "copies", 1.5), Map.of("title", "x".repeat(46), "copies", 1),
+                Map.of("title", title, "author", "x".repeat(46), "copies", 1),
+                Map.of("title", title, "description", "x".repeat(10001), "copies", 1),
+                Map.of("title", title, "category", "x".repeat(12), "copies", 1),
+                Map.of("title", title, "copies", 1, "img", "data:image/svg+xml;base64,PHN2Zz4="),
+                Map.of("title", title, "copies", 1, "img", "data:image/png;base64,PHN2Zz4="),
+                Map.of("title", title, "copies", 1, "img", "data:image/png;base64," + "A".repeat(1398108)))) {
+            assertThat(call(endpoint, HttpMethod.POST, admin, invalid).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        }
+        assertThat(database.queryForObject("select count(*) from book where title = ?", Integer.class, title)).isZero();
+        String png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aRf8AAAAASUVORK5CYII=";
+        assertThat(call(endpoint, HttpMethod.POST, admin, Map.of("title", title, "author", "Çağdaş", "category", "Bilgi",
+                "description", "Açıklama", "copies", 2, "copiesAvailable", 99, "id", 1000000, "img", png)).getStatusCode())
+                .isEqualTo(HttpStatus.OK);
+        var saved = database.queryForMap("select id,copies,copies_available,author,category from book where title = ?", title);
+        assertThat(saved).containsEntry("copies", 2).containsEntry("copies_available", 2)
+                .containsEntry("author", "Çağdaş").containsEntry("category", "Bilgi");
+        assertThat(saved.get("id")).isNotEqualTo(1000000L);
+        assertThat(get("/api/books/" + saved.get("id"), null).getBody()).contains(png);
+        assertThat(call("/api/admin/secure/decrease/book/quantity?bookId=0", HttpMethod.PUT, admin, null).getStatusCode())
+                .isEqualTo(HttpStatus.BAD_REQUEST);
+    }
+
+    private Book catalogBook(String title, String category) {
+        var book = new Book();
+        book.setTitle(title);
+        book.setCategory(category);
+        return books.save(book);
     }
 
     private Book book() {

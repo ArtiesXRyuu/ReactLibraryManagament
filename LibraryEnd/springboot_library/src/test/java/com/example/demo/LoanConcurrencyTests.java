@@ -26,8 +26,8 @@ import javax.sql.DataSource;
 import com.example.LibraryEnd.LibraryEndApplication;
 import com.example.LibraryEnd.service.BookService;
 import com.example.LibraryEnd.service.LoanPolicy;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jwt.JWTClaimsSet;
 import org.junit.jupiter.api.AfterEach;
@@ -506,6 +506,54 @@ class LoanConcurrencyTests {
         assertThat(checkoutCount(SUBJECT_A)).isEqualTo(5);
     }
 
+    @Test
+    void simultaneousReviewsByOneSubjectPersistExactlyOne() throws Exception {
+        var book = book(1, 1);
+        var review = new Operation("POST", "/api/reviews/secure", owner,
+                json.writeValueAsString(java.util.Map.of("bookId", book.id(), "rating", 4.25)));
+        var responses = race(book, review, review);
+        assertThat(statuses(responses)).containsExactlyInAnyOrder(200, 409);
+        assertThat(count("review", "book_id", book.id())).isEqualTo(1);
+    }
+
+    @Test
+    void reviewAndBookDeletionShareTheBookLockAndLeaveNoOrphan() throws Exception {
+        var book = book(1, 1);
+        var review = new Operation("POST", "/api/reviews/secure", owner,
+                json.writeValueAsString(java.util.Map.of("bookId", book.id(), "rating", 3)));
+        var responses = statuses(race(book, review, admin("DELETE", "delete/book", book)));
+        assertThat(responses.get(0)).isIn(200, 404);
+        assertThat(responses.get(1)).isEqualTo(200);
+        assertThat(count("book", "id", book.id())).isZero();
+        assertThat(count("review", "book_id", book.id())).isZero();
+    }
+
+    @Test
+    void simultaneousAdministratorRepliesPersistOnlyTheWinningAnswer() throws Exception {
+        var key = new GeneratedKeyHolder();
+        jdbc.update(connection -> {
+            var insert = connection.prepareStatement("""
+                    insert into messages (user_email,title,question,closed) values ('concurrency|Owner','TX reply','Test question',0)
+                    """, java.sql.Statement.RETURN_GENERATED_KEYS);
+            return insert;
+        }, key);
+        long id = key.getKey().longValue();
+        String secondAdmin = token("concurrency|second-admin", "admin");
+        String path = "/api/messages/secure/admin/message";
+        var first = new Operation("PUT", path, admin, json.writeValueAsString(java.util.Map.of("id", id, "response", "First answer")));
+        var second = new Operation("PUT", path, secondAdmin, json.writeValueAsString(java.util.Map.of("id", id, "response", "Second answer")));
+        try (var blocker = holdRowLock("select id from messages where id=? for update", id)) {
+            var responses = statuses(raceWithBlocker(blocker, () -> awaitWaitingTransactions("messages", id, 2), first, second));
+            assertThat(responses).containsExactlyInAnyOrder(200, 409);
+            boolean firstWon = responses.getFirst() == 200;
+            assertThat(jdbc.queryForMap("select response,admin_email from messages where id=? and closed=1", id))
+                    .containsEntry("response", firstWon ? "First answer" : "Second answer")
+                    .containsEntry("admin_email", firstWon ? "concurrency|admin" : "concurrency|second-admin");
+        } finally {
+            jdbc.update("delete from messages where id=?", id);
+        }
+    }
+
     private List<BookFixture> seedActive(String subject, int count) {
         List<BookFixture> loans = new ArrayList<>();
         for (int i = 0; i < count; i++) {
@@ -597,11 +645,15 @@ class LoanConcurrencyTests {
     }
 
     private Connection holdBookLock(BookFixture book) throws SQLException {
+        return holdRowLock("select id from book where id=? for update", book.id());
+    }
+
+    private Connection holdRowLock(String sql, long id) throws SQLException {
         Connection blocker = dataSource.getConnection();
         try {
             blocker.setAutoCommit(false);
-            try (var lock = blocker.prepareStatement("select id from book where id=? for update")) {
-                lock.setLong(1, book.id());
+            try (var lock = blocker.prepareStatement(sql)) {
+                lock.setLong(1, id);
                 try (var row = lock.executeQuery()) {
                     assertThat(row.next()).isTrue();
                 }
@@ -614,6 +666,10 @@ class LoanConcurrencyTests {
     }
 
     private void awaitWaitingTransactions(BookFixture book, int expected) throws InterruptedException {
+        awaitWaitingTransactions(book == null ? "loan_subject_lock" : "book", book == null ? null : book.id(), expected);
+    }
+
+    private void awaitWaitingTransactions(String table, Long id, int expected) throws InterruptedException {
         long deadline = System.nanoTime() + Duration.ofSeconds(4).toNanos();
         int waiting;
         do {
@@ -622,14 +678,15 @@ class LoanConcurrencyTests {
                     from performance_schema.data_lock_waits w
                     join performance_schema.data_locks l on l.engine_lock_id=w.requesting_engine_lock_id
                     where l.object_schema=database() and l.index_name='PRIMARY'
-                        and ((l.object_name='book' and l.lock_data=?) or l.object_name='loan_subject_lock')
-                    """, Integer.class, book == null ? "" : Long.toString(book.id()));
+                        and ((l.object_name=? and (? is null or l.lock_data=?))
+                             or (? and l.object_name='loan_subject_lock'))
+                    """, Integer.class, table, id == null ? null : id.toString(), id == null ? null : id.toString(), table.equals("book"));
             if (waiting >= expected) {
                 return;
             }
             Thread.sleep(20);
         } while (System.nanoTime() < deadline);
-        assertThat(waiting).as("Independent MySQL transactions observed waiting on the book row").isGreaterThanOrEqualTo(expected);
+        assertThat(waiting).as("Independent MySQL transactions observed waiting on the expected row").isGreaterThanOrEqualTo(expected);
     }
 
     private BookFixture book(int total, int available) {
@@ -689,9 +746,13 @@ class LoanConcurrencyTests {
     }
 
     private HttpResponse<String> send(Operation operation) throws Exception {
+        var body = operation.body() == null ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofString(operation.body());
         var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + operation.path()))
                 .timeout(Duration.ofSeconds(12))
-                .method(operation.method(), HttpRequest.BodyPublishers.noBody());
+                .method(operation.method(), body);
+        if (operation.body() != null) {
+            request.header("Content-Type", "application/json");
+        }
         if (operation.bearer() != null) {
             request.header("Authorization", "Bearer " + operation.bearer());
         }
@@ -712,7 +773,10 @@ class LoanConcurrencyTests {
         void await() throws InterruptedException;
     }
 
-    private record Operation(String method, String path, String bearer) {
+    private record Operation(String method, String path, String bearer, String body) {
+        Operation(String method, String path, String bearer) {
+            this(method, path, bearer, null);
+        }
     }
 
     private record BookFixture(long id, String title) {

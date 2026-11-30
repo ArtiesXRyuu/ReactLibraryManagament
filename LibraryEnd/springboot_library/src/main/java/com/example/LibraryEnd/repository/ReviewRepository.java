@@ -18,6 +18,17 @@ public interface ReviewRepository extends JpaRepository<Review, Long> {
             nativeQuery = true)
     Review findByUserEmailAndBookId(@Param("subject") String userEmail, @Param("bookId") Long bookId);
 
+    @Query("""
+            select count(review) as count, avg(review.rating) as average
+            from Review review where review.bookId = :bookId
+            """)
+    RatingSummary summarize(@Param("bookId") Long bookId);
+
+    interface RatingSummary {
+        long getCount();
+        Double getAverage();
+    }
+
     @Modifying
     @Query("delete from Review review where review.bookId = :book_id")
     void deleteAllByBookId(@Param("book_id") Long bookId);

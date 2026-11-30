@@ -2,20 +2,20 @@
 
 ## Architecture
 
-The API is a stateless OAuth 2.0 Resource Server. The React application keeps its existing Okta SDK and passes the OAuth access token in `Authorization: Bearer` for private requests. The issuer configured in the repository is Auth0. The SDK name does not identify the issuer.
+The API is a stateless OAuth 2.0 Resource Server. The React application uses the Auth0 React SDK with Authorization Code and PKCE. The API client sends the OAuth access token in `Authorization: Bearer` to the configured HTTPS API origin for private requests.
 
-The previous server-side Okta adapter installed a login flow and overrode the authentication converter through a Spring Security configurer. The backend now uses the BOM-managed Spring Security Resource Server and JOSE modules directly, on the same Spring Security version. Browser OAuth state is handled by the frontend. The API does not create login sessions or accept bearer tokens via cookies, form parameters, or query parameters. CSRF checks are disabled for this bearer-only API. Revisit that decision before adding cookie-based authentication.
+The previous server-side Okta adapter installed a login flow and overrode the authentication converter through a Spring Security configurer. The backend now uses the BOM-managed Spring Security Resource Server and JOSE modules directly, through the Spring Boot dependency management. Browser OAuth state is handled by the frontend. The API does not create login sessions or accept bearer tokens via cookies, form parameters, or query parameters. CSRF checks are disabled for this bearer-only API. Revisit that decision before adding cookie-based authentication.
 
 ## Token validation
 
-Spring Security's Nimbus decoder discovers the signing keys from a single configured issuer. Discovery and key requests require HTTPS and retain JVM certificate and hostname verification. The API permits RS256 only and accepts the generic `JWT` type used by the default Auth0 access-token profile and the `at+jwt` type. It checks the signature, exact issuer, expiration, optional not-before time, and expected API audience. Spring's timestamp validator permits its default 60-second clock skew. The API requires an expiration and an ASCII, nonblank subject that fits the current identity columns.
+Spring Security's Nimbus decoder discovers the signing keys from a single configured issuer. Discovery and key requests require HTTPS and retain JVM certificate and hostname verification. The API permits RS256 only and accepts the generic `JWT` type used by the default Auth0 access-token profile and the `at+jwt` type. It checks the signature, exact issuer, expiration, optional not-before time, and expected API audience. Spring's timestamp validator permits its default 60-second clock skew. The API requires an expiration and a JSON string subject that is nonblank, ASCII, and fits the current identity columns.
 
 | Backend setting | Meaning |
 | --- | --- |
 | `OKTA_OAUTH2_ISSUER` | Exact HTTPS discovery issuer. Preserve any trailing slash advertised by the issuer. |
 | `OKTA_OAUTH2_AUDIENCE` | Identifier of this API at the issuer. The inherited starter default `api://default` is only a compatibility default and is not evidence of an Auth0 tenant setting. |
 | `OKTA_OAUTH2_CLIENT_ID` | Public SPA client identifier, distinct from the API audience. |
-| `LIBRARY_SECURITY_ALLOWED_ORIGINS` | Comma-separated exact frontend origins with scheme and optional port, no path or wildcard. Default is empty. For local CRA HTTPS development, explicitly set `https://localhost:3000`. |
+| `LIBRARY_SECURITY_ALLOWED_ORIGINS` | Comma-separated exact frontend origins with scheme and optional port, no path or wildcard. Default is empty. For local Vite HTTPS development, set `https://localhost:5173` if it is the exact frontend origin. |
 
 A token must contain the API audience and must not contain the configured SPA client as an audience. Auth0 can include its UserInfo audience alongside the custom API audience. OIDC ID tokens audience the relying-party client, so an ID token for this SPA is rejected even if its signature is valid. Register a distinct API identifier and do not configure the issuer to use that identifier as a client ID. Neither a token header nor a request field can override the trusted key source or select the role.
 
@@ -25,9 +25,9 @@ Allowed CORS origins receive support for GET, POST, PUT and DELETE plus bearer/c
 
 ## Frontend and live provider limits
 
-The React admin link and page share the same exact claim check for UI behavior. The server remains the authorization boundary. History, messages and the admin queue send an access token and no owner identity in the URL. The history and message screens distinguish 401 from 403. Build-time `REACT_APP_OIDC_ISSUER`, `REACT_APP_OIDC_CLIENT_ID`, and `REACT_APP_OIDC_REDIRECT_URI` are public. Keep credentials and client secrets out of the bundle. API base URLs remain the existing development values.
+Build-time `VITE_OIDC_ISSUER`, `VITE_OIDC_CLIENT_ID`, `VITE_OIDC_AUDIENCE`, and optional `VITE_API_BASE_URL` are public. The SDK uses in-memory token caching and the same-origin `/login/callback`. The app clears private UI state on a subject change and validates its local post-login route.
 
-The legacy embedded Okta widget and Okta Auth JS 6.9.0 have Okta-specific defaults. In the installed SDK, the default endpoints use `/oauth2/v1/*`, the issuer is normalized by removing a trailing slash, and the widget's legacy token option whitelist does not carry an Auth0 custom API audience. The existing widget flow therefore needs separate compatibility verification with the configured Auth0 issuer and API. The test issuer emits synthetic tokens and does not establish that the real tenant issues a matching audience or the expected role claim. No actual external sign-in, redirect, consent, logout or refresh was exercised. Do not loosen token validation to compensate for a provider or SDK mismatch.
+The test issuer publishes synthetic discovery metadata and keys for signature validation. Actual external sign-in, callback, logout, refresh, and issuance of the matching audience and role claims remain unverified. See [frontend setup](../../frontend_1/README.md) for tenant configuration requirements.
 
 See [Access control matrix](access-control-matrix.md) and [Identity and resource ownership](identity-and-ownership.md).
 

@@ -1,14 +1,12 @@
-import React from 'react';
-import ReactDOM from 'react-dom/client';
-import './index.css';
-import { App } from './App';
+import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
+import 'bootstrap/dist/css/bootstrap.min.css';
+import { LibrarySession } from './Auth/Session';
+import { App } from './App';
+import './App.css';
 
-const root = ReactDOM.createRoot(
-    document.getElementById('root') as HTMLElement
-);
-root.render(
+createRoot(document.getElementById('root')!).render(
     <BrowserRouter>
-        <App />
+        <LibrarySession><App /></LibrarySession>
     </BrowserRouter>
 );

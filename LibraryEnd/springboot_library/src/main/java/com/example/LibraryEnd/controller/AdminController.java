@@ -2,6 +2,7 @@ package com.example.LibraryEnd.controller;
 
 import com.example.LibraryEnd.requestmodels.AddBookRequest;
 import com.example.LibraryEnd.service.AdminService;
+import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
@@ -25,7 +26,7 @@ public class AdminController {
     }
 
     @PostMapping("/add/book")
-    public void postBook(@RequestBody AddBookRequest request) {
+    public void postBook(@Valid @RequestBody AddBookRequest request) {
         adminService.postBook(request);
     }
 
