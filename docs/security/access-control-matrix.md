@@ -11,6 +11,7 @@ Before Stage 04.1, the four `/secure/**` patterns required authentication. Catal
 | GET `/api/reviews/search/findByBookId` | Review controller, bookId and pagination → embedded public review page | Data REST, denied | Public 200 | Rating, date, book ID, review ID only |
 | GET `/api/books/secure/currentloans` | Book controller → loan array | JWT, raw subject parser | Authenticated 200 | Own active loans |
 | GET `/api/books/secure/currentloans/count` | Book controller → integer | JWT, raw subject parser | Authenticated 200 | Own loan count |
+| GET `/api/books/secure/loan-policy` | Book controller → signed category policy, own active count and remaining capacity | Absent | Authenticated 200 | Details for the current subject only |
 | GET `/api/books/secure/ischeckedout/byuser` | Book controller, bookId → boolean | JWT, raw subject parser | Authenticated 200 | Own loan status |
 | PUT `/api/books/secure/checkout` | Book controller, bookId → Book | JWT, raw subject parser | Authenticated 200 on success | Loan created for principal |
 | PUT `/api/books/secure/return` | Book controller, bookId → empty body | JWT, raw subject parser | Authenticated 200 or 404 for no own active loan | Only own checkout can change |

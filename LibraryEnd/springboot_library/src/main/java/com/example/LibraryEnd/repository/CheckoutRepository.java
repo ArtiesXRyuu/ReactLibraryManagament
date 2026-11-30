@@ -23,6 +23,12 @@ public interface CheckoutRepository extends JpaRepository<Checkout, Long> {
             nativeQuery = true)
     int countForSubject(@Param("subject") String userEmail);
 
+    // An InnoDB duplicate-key update takes an exclusive lock even when the value is unchanged.
+    @Modifying
+    @Query(value = "insert into loan_subject_lock (subject) values (:subject) on duplicate key update subject = subject",
+            nativeQuery = true)
+    void lockSubject(@Param("subject") String subject);
+
     boolean existsByBookId(Long bookId);
 
     long countByBookId(Long bookId);

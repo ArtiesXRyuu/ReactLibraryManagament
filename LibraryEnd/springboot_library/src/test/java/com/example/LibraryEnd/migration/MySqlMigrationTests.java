@@ -33,12 +33,12 @@ class MySqlMigrationTests {
     void initializesFreshAndValidatesVersionHistoryAndChecksums() {
         var database = Database.named("fresh");
         var flyway = database.flyway();
-        assertThat(flyway.migrate().migrationsExecuted).isEqualTo(4);
+        assertThat(flyway.migrate().migrationsExecuted).isEqualTo(5);
         assertThat(flyway.migrate().migrationsExecuted).isZero();
         assertThat(flyway.validateWithResult().validationSuccessful).isTrue();
         assertThat(database.jdbc().queryForList(
                 "select version from flyway_schema_history where success and version is not null order by installed_rank",
-                String.class)).containsExactly("1", "2", "3", "4");
+                String.class)).containsExactly("1", "2", "3", "4", "5");
 
         database.jdbc().update("update flyway_schema_history set checksum = checksum + 1 where version = '4'");
         try {
@@ -69,7 +69,7 @@ class MySqlMigrationTests {
         database.baseline();
         assertThat(jdbc.queryForObject("select type from flyway_schema_history where version = '1'", String.class))
                 .isEqualTo("BASELINE");
-        assertThat(database.flyway().migrate().migrationsExecuted).isEqualTo(3);
+        assertThat(database.flyway().migrate().migrationsExecuted).isEqualTo(4);
         assertThat(snapshot(jdbc)).isEqualTo(before);
 
         var equivalent = Database.named("compare");
@@ -77,6 +77,37 @@ class MySqlMigrationTests {
         assertThat(schema(jdbc)).isEqualTo(schema(equivalent.jdbc()));
         assertThat(databaseCollation(jdbc)).isEqualTo(databaseCollation(equivalent.jdbc()))
                 .isEqualTo("utf8mb4_0900_ai_ci");
+    }
+
+    @Test
+    void upgradesAnAlreadyMigratedV4WithoutChangingDomainRows() {
+        var database = Database.named("prior");
+        Flyway.configure().dataSource(database.url(), database.user(), database.password()).target("4")
+                .cleanDisabled(true).load().migrate();
+        var jdbc = database.jdbc();
+        jdbc.execute(BOOK);
+        jdbc.update("""
+                insert into checkout (user_email,checkout_date,return_date,book_id)
+                values ('fixture|v4','2024-02-29','2024-03-09',1)
+                """);
+        jdbc.update("""
+                insert into history (user_email,checkout_date,returned_date,title)
+                values ('fixture|v4','2024-01-01','2024-01-08','Snapshot')
+                """);
+        var rows = snapshot(jdbc);
+        var domainDdl = schema(jdbc);
+        var checksums = jdbc.queryForList("select checksum from flyway_schema_history order by installed_rank");
+        assertThat(database.flyway().migrate().migrationsExecuted).isEqualTo(1);
+        assertThat(database.flyway().validateWithResult().validationSuccessful).isTrue();
+        assertThat(snapshot(jdbc)).isEqualTo(rows);
+        assertThat(schema(jdbc)).isEqualTo(domainDdl);
+        assertThat(jdbc.queryForList("select checksum from flyway_schema_history where version <= '4' order by installed_rank"))
+                .isEqualTo(checksums);
+        assertThat(jdbc.queryForObject("select count(*) from loan_subject_lock", Integer.class)).isZero();
+        assertThat(jdbc.queryForObject("""
+                select collation_name from information_schema.columns
+                where table_schema=database() and table_name='loan_subject_lock' and column_name='subject'
+                """, String.class)).isEqualTo("utf8mb4_0900_bin");
     }
 
     @ParameterizedTest

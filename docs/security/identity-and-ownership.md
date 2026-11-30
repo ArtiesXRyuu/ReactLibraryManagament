@@ -11,6 +11,8 @@ The database already uses a scalar `user_email` column in checkout, history, rev
 
 The [access matrix](access-control-matrix.md) lists the disabled legacy routes. Tests use distinct synthetic subjects differing only by case, verify that results do not mix, and check database state after unauthorized requests.
 
+The Stage 04.4 borrower category claim is separate from the subject and administrator role. It does not change record ownership. See [Borrower categories](../architecture/borrower-categories.md).
+
 ## Deferred identity decisions
 
 Stage 04.2 must verify the real issuer and audience contract, decide how to handle longer subjects and future issuer changes, and assess existing rows of uncertain provenance before any migration. Plan an explicit mapping with auditability and user isolation if an identity transition is required. Do not infer it from email similarity. Student and academic borrowing rules and inventory concurrency remain separate stages.

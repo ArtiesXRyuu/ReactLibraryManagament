@@ -1,8 +1,6 @@
 package com.example.LibraryEnd.service;
 
-import java.time.DayOfWeek;
 import java.time.LocalDate;
-import java.time.temporal.ChronoUnit;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -30,29 +28,33 @@ public class BookService {
     private final CheckoutRepository checkouts;
     private final HistoryRepository histories;
     private final LockedBookInventory inventory;
+    private final LoanPolicy policy;
 
     public BookService(BookRepository books, CheckoutRepository checkouts, HistoryRepository histories,
-                       LockedBookInventory inventory) {
+                       LockedBookInventory inventory, LoanPolicy policy) {
         this.books = books;
         this.checkouts = checkouts;
         this.histories = histories;
         this.inventory = inventory;
+        this.policy = policy;
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
-    public Book checkoutBook(String userEmail, Long bookId) {
+    public Book checkoutBook(String userEmail, Long bookId, LoanPolicy.Category category) {
+        checkouts.lockSubject(userEmail);
         Book book = inventory.lock(bookId, "Book not found");
         if (checkouts.findByUserEmailAndBookId(userEmail, bookId) != null) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Book is already checked out by this user");
         }
+        policy.requireCapacity(checkouts.countForSubject(userEmail));
         inventory.requireConsistentStock(book);
         if (book.getCopiesAvailable() == 0) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "No available copy");
         }
 
-        LocalDate today = LocalDate.now();
+        LocalDate today = policy.today();
         book.setCopiesAvailable(book.getCopiesAvailable() - 1);
-        checkouts.save(new Checkout(userEmail, today.toString(), today.plusDays(7).toString(), bookId));
+        checkouts.save(new Checkout(userEmail, today.toString(), policy.dueDate(category, today).toString(), bookId));
         return book;
     }
 
@@ -72,49 +74,37 @@ public class BookService {
         if (loans.isEmpty()) {
             return List.of();
         }
-        LocalDate today = LocalDate.now();
+        LocalDate today = policy.today();
         return books.findBooksByBookIds(List.copyOf(loans.keySet())).stream()
-                .map(book -> new ShelfCurrentLoansResponse(book, daysLeft(loans.get(book.getId()), userEmail, today)))
+                .map(book -> {
+                    String due = loans.get(book.getId()).getReturnDate();
+                    return new ShelfCurrentLoansResponse(book, policy.daysLeft(LocalDate.parse(due), today), due);
+                })
                 .toList();
     }
 
-    private static int daysLeft(Checkout checkout, String userEmail, LocalDate today) {
-        LocalDate due = LocalDate.parse(checkout.getReturnDate());
-        if (due.getDayOfWeek() == DayOfWeek.SATURDAY) {
-            due = due.plusDays(2);
-        } else if (due.getDayOfWeek() == DayOfWeek.SUNDAY) {
-            due = due.plusDays(1);
-        }
-        long remaining = ChronoUnit.DAYS.between(today, due);
-        // Preserve the legacy policy expression until subject/role rules are defined.
-        if (userEmail == "S") {
-            remaining += 20;
-        } else if (userEmail == "A") {
-            remaining += 30;
-        }
-        return (int) remaining;
+    public LoanPolicy.Summary loanPolicy(String userEmail, LoanPolicy.Category category) {
+        return policy.summary(category, checkouts.countForSubject(userEmail));
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public void returnBook(String userEmail, Long bookId) {
+        checkouts.lockSubject(userEmail);
         Book book = inventory.lock(bookId, ACTIVE_LOAN_NOT_FOUND);
         Checkout checkout = requireOwnedLoan(userEmail, bookId);
         inventory.requireConsistentStock(book);
 
         book.setCopiesAvailable(book.getCopiesAvailable() + 1);
-        histories.save(new History(userEmail, checkout.getCheckoutDate(), LocalDate.now().toString(),
+        histories.save(new History(userEmail, checkout.getCheckoutDate(), policy.today().toString(),
                 book.getTitle(), book.getAuthor(), book.getDescription(), book.getImg()));
         checkouts.delete(checkout);
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
-    public void renewLoan(String userEmail, Long bookId) {
+    public void renewLoan(String userEmail, Long bookId, LoanPolicy.Category category) {
         inventory.lock(bookId, ACTIVE_LOAN_NOT_FOUND);
         Checkout checkout = requireOwnedLoan(userEmail, bookId);
-        LocalDate today = LocalDate.now();
-        if (!LocalDate.parse(checkout.getReturnDate()).isBefore(today)) {
-            checkout.setReturnDate(today.plusDays(7).toString());
-        }
+        checkout.setReturnDate(policy.renewedDueDate(category, LocalDate.parse(checkout.getReturnDate())).toString());
     }
 
     private Checkout requireOwnedLoan(String userEmail, Long bookId) {

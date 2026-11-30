@@ -10,6 +10,7 @@ Spring Boot 3.2.0 manages Flyway core and its MySQL module at 9.22.3. Use MySQL 
 | 2 | `db.migration.V2__Validate_legacy_data` reads data and rejects unsafe legacy rows using rule names and counts. Its Java checksum is an explicit migration revision. Changes to its behavior require a new versioned migration. |
 | 3 | `V3__Convert_text_and_loan_dates.sql` sets database and table defaults to utf8mb4, transcodes legacy text, and converts the four loan/snapshot fields to DATE. |
 | 4 | `V4__Enforce_integrity_and_index_queries.sql` sets mandatory fields, exact identity collations, foreign keys, unique keys, checks and secondary indexes. |
+| 5 | `V5__Create_loan_subject_lock.sql` adds an empty exact-subject lock table for cross-book coordination. |
 
 On a new deployment, provision an empty database and supply the existing `SPRING_DATASOURCE_*` settings. Start the application with a migration account authorized to create and alter tables and manage Flyway history. A deployed application without DDL privileges needs a separately run migration using an appropriate account before startup. Applied migration scripts are immutable. Flyway records their checksums and reruns only pending migrations.
 
@@ -28,14 +29,14 @@ Use a restored isolated copy first. Quiesce all writers before preflight and kee
 
    The check requires exactly the five original InnoDB/Latin-1 table definitions and no existing Flyway history. It compares SHA-256 fingerprints of SHOW CREATE TABLE observed on MySQL 8.0.46, ignoring only the table's auto-increment counter. Differences, including a schema modified independently, fail closed. Do not baseline an alternate schema by substituting fingerprints. Review and plan it separately. The report contains rule names and counts without personal records.
 
-3. After reviewing the backup and preflight, an authorized operator explicitly records baseline version 1. This command repeats schema and data checks immediately before writing history. It does not execute V2–V4.
+3. After reviewing the backup and preflight, an authorized operator explicitly records baseline version 1. This command repeats schema and data checks immediately before writing history. It does not execute V2–V5.
 
    ```bash
    java -Dloader.main=com.example.LibraryEnd.migration.LegacyBaseline -cp "$jar" \
      org.springframework.boot.loader.launch.PropertiesLauncher --approve-baseline-after-backup
    ```
 
-4. Start the application with the migration account and verified settings. Flyway runs V2–V4 and Hibernate validates the result. Compare domain row counts, important sample values, schema definitions and migration history with the rehearsal. A legacy baseline entry is a `BASELINE` marker rather than a V1 SQL checksum. Versions 2–4 and all versions on a fresh database are tracked and validated. Keep application writers stopped until comparison passes.
+4. Start the application with the migration account and verified settings. Flyway runs V2–V5 and Hibernate validates the result. Compare domain row counts, important sample values, schema definitions and migration history with the rehearsal. A legacy baseline entry is a `BASELINE` marker rather than a V1 SQL checksum. Versions 2–5 and all versions on a fresh database are tracked and validated. Keep application writers stopped until comparison passes.
 
 ## Failure and recovery
 
@@ -48,3 +49,7 @@ MySQL DDL implicitly commits. A V3 or V4 failure can leave earlier ALTERs applie
 No Flyway migration seeds data. Original SQL dumps may contain personal-looking data and book images without verified redistribution rights, so they are not loaded by application startup or the verification suite. For a throwaway migrated demo database, manually import [synthetic-demo-data.sql](../../LibraryEnd/springboot_library/scripts/synthetic-demo-data.sql) using the MySQL client's `--default-character-set=utf8mb4` option. Use a local demo account and run the script serially. The SQL adds two fictional titles without images or contact data. Automated tests use their own deterministic fixtures and temporary schemas.
 
 See [Backend verification](../testing/backend-verification.md) for the repeatable isolated MySQL run.
+
+## Stage 04.4 coordination migration
+
+`V5__Create_loan_subject_lock.sql` creates an initially empty InnoDB table for exact-subject transaction locks. It adds no user-account data and does not rewrite any loan date, identity or snapshot. A schema already migrated to V4 runs V5 normally after verifying the prior checksums. The controlled V1 baseline workflow for an original schema remains the same. See [Borrower categories and per-subject coordination](../architecture/borrower-categories.md).

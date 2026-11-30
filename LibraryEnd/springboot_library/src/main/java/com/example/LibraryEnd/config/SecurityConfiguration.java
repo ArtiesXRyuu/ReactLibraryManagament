@@ -60,7 +60,7 @@ public class SecurityConfiguration {
                                 "/api/admin/secure/decrease/book/quantity", "/api/messages/secure/admin/message").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.GET, "/api/messages/secure/admin/queue").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.GET, "/api/books/secure/currentloans",
-                                "/api/books/secure/currentloans/count", "/api/books/secure/ischeckedout/byuser",
+                                "/api/books/secure/currentloans/count", "/api/books/secure/loan-policy", "/api/books/secure/ischeckedout/byuser",
                                 "/api/reviews/secure/user/book", "/api/histories/secure/mine",
                                 "/api/messages/secure/mine").authenticated()
                         .requestMatchers(HttpMethod.PUT, "/api/books/secure/checkout", "/api/books/secure/return",

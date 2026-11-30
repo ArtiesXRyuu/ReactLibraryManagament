@@ -1,3 +1,4 @@
+import { loanErrorMessage } from '../../../lib/loanErrors';
 import { useOktaAuth } from '@okta/okta-react';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -9,6 +10,7 @@ export const Loans = () => {
 
     const { authState } = useOktaAuth();
     const [httpError, setHttpError] = useState(null);
+    const [loanError, setLoanError] = useState<string>();
 
     // Current Loans
     const [shelfCurrentLoans, setShelfCurrentLoans] = useState<ShelfCurrentLoans[]>([]);
@@ -69,9 +71,11 @@ export const Loans = () => {
         };
         const returnResponse = await fetch(url, requestOptions);
         if (!returnResponse.ok) {
-            throw new Error('Something went wrong!');
+            setLoanError(await loanErrorMessage(returnResponse));
+            return;
         }
-        setCheckout(!checkout);
+        setLoanError(undefined);
+        setCheckout(value => !value);
     }
 
     async function renewLoan(bookId: number) {
@@ -86,13 +90,16 @@ export const Loans = () => {
 
         const returnResponse = await fetch(url, requestOptions);
         if (!returnResponse.ok) {
-            throw new Error('Something went wrong!');
+            setLoanError(await loanErrorMessage(returnResponse));
+            return;
         }
-        setCheckout(!checkout);
+        setLoanError(undefined);
+        setCheckout(value => !value);
     }
 
     return (
         <div>
+            {loanError && <p role='alert'>{loanError}</p>}
             {/* Desktop */}
             <div className='d-none d-lg-block mt-2'>
                 {shelfCurrentLoans.length > 0 ?
@@ -114,6 +121,7 @@ export const Loans = () => {
                                         <div className='card-body'>
                                             <div className='mt-3'>
                                                 <h4>Loan Options</h4>
+                                            <p>Due date: <time dateTime={shelfCurrentLoan.dueDate}>{shelfCurrentLoan.dueDate}</time></p>
                                                 {shelfCurrentLoan.daysLeft > 0 &&
                                                     <p className='text-secondary'>
                                                         Due in {shelfCurrentLoan.daysLeft} days.
@@ -126,7 +134,7 @@ export const Loans = () => {
                                                 }
                                                 {shelfCurrentLoan.daysLeft < 0 &&
                                                     <p className='text-danger'>
-                                                        Past due by {shelfCurrentLoan.daysLeft} days.
+                                                        Past due by {Math.abs(shelfCurrentLoan.daysLeft)} days.
                                                     </p>
                                                 }
                                                 <div className='list-group mt-3'>
@@ -187,6 +195,7 @@ export const Loans = () => {
                                     <div className='card-body container'>
                                         <div className='mt-3'>
                                             <h4>Loan Options</h4>
+                                            <p>Due date: <time dateTime={shelfCurrentLoan.dueDate}>{shelfCurrentLoan.dueDate}</time></p>
                                             {shelfCurrentLoan.daysLeft > 0 &&
                                                 <p className='text-secondary'>
                                                     Due in {shelfCurrentLoan.daysLeft} days.
@@ -199,7 +208,7 @@ export const Loans = () => {
                                             }
                                             {shelfCurrentLoan.daysLeft < 0 &&
                                                 <p className='text-danger'>
-                                                    Past due by {shelfCurrentLoan.daysLeft} days.
+                                                    Past due by {Math.abs(shelfCurrentLoan.daysLeft)} days.
                                                 </p>
                                             }
                                             <div className='list-group mt-3'>

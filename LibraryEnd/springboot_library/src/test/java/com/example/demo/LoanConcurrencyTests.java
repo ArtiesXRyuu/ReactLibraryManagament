@@ -7,9 +7,11 @@ import java.net.http.HttpResponse;
 import java.security.interfaces.RSAPrivateKey;
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
@@ -22,6 +24,10 @@ import java.util.concurrent.TimeUnit;
 import javax.sql.DataSource;
 
 import com.example.LibraryEnd.LibraryEndApplication;
+import com.example.LibraryEnd.service.BookService;
+import com.example.LibraryEnd.service.LoanPolicy;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jwt.JWTClaimsSet;
 import org.junit.jupiter.api.AfterEach;
@@ -31,6 +37,9 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Primary;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
@@ -39,7 +48,7 @@ import org.springframework.test.context.DynamicPropertySource;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-@SpringBootTest(classes = LibraryEndApplication.class,
+@SpringBootTest(classes = {LibraryEndApplication.class, LoanConcurrencyTests.FixedBusinessTime.class},
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {
             "server.address=127.0.0.1",
@@ -49,6 +58,7 @@ import static org.assertj.core.api.Assertions.assertThat;
         })
 class LoanConcurrencyTests {
 
+    private static final LocalDate TODAY = LocalDate.of(2024, 2, 22);
     private static final String SUBJECT_A = "concurrency|Owner";
     private static final String SUBJECT_B = "concurrency|owner";
     private static final String BOOKS = "/api/books/secure/";
@@ -57,6 +67,8 @@ class LoanConcurrencyTests {
     private static final HttpClient HTTP = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();
 
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private BookService bookService;
+    @Autowired private ObjectMapper json;
     @Autowired private DataSource dataSource;
     @LocalServerPort private int port;
     @Value("${okta.oauth2.issuer}") private String issuer;
@@ -133,7 +145,7 @@ class LoanConcurrencyTests {
     @Test
     void con04_twoReturnsIncreaseStockAndWriteHistoryOnlyOnce() throws Exception {
         var book = book(1, 0);
-        seedLoan(book, SUBJECT_A, LocalDate.now().plusDays(1));
+        seedLoan(book, SUBJECT_A, TODAY.plusDays(1));
         assertThat(statuses(race(book, loan("return", book, owner), loan("return", book, owner))))
                 .containsExactlyInAnyOrder(200, 404);
         assertThat(send(loan("return", book, owner)).statusCode()).isEqualTo(404);
@@ -142,15 +154,15 @@ class LoanConcurrencyTests {
         assertThat(jdbc.queryForObject("select hex(img) from history where title=?", String.class, book.title()))
                 .isEqualTo(java.util.HexFormat.of().withUpperCase().formatHex(IMAGE.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
         assertThat(jdbc.queryForObject("select cast(checkout_date as char) from history where title=?", String.class, book.title()))
-                .isEqualTo("2024-02-29");
+                .isEqualTo("2024-02-15");
         assertThat(jdbc.queryForObject("select cast(returned_date as char) from history where title=?", String.class, book.title()))
-                .isEqualTo(LocalDate.now().toString());
+                .isEqualTo(TODAY.toString());
     }
 
     @Test
     void con05_renewalCannotResurrectAReturnedLoan() throws Exception {
         var book = book(1, 0);
-        seedLoan(book, SUBJECT_A, LocalDate.now().plusDays(1));
+        seedLoan(book, SUBJECT_A, TODAY.plusDays(1));
         var responses = statuses(race(book, loan("return", book, owner), loan("renew/loan", book, owner)));
         assertThat(responses.get(0)).isEqualTo(200);
         assertThat(responses.get(1)).isIn(200, 404);
@@ -171,7 +183,7 @@ class LoanConcurrencyTests {
     @Test
     void con07_returnAndAdminIncreaseDoNotLoseAnUpdate() throws Exception {
         var book = book(1, 0);
-        seedLoan(book, SUBJECT_A, LocalDate.now().plusDays(1));
+        seedLoan(book, SUBJECT_A, TODAY.plusDays(1));
         assertThat(statuses(race(book, loan("return", book, owner), admin("PUT", "increase/book/quantity", book))))
                 .containsExactly(200, 200);
         assertStock(book, 2, 2, 0, 1);
@@ -200,7 +212,7 @@ class LoanConcurrencyTests {
     @Test
     void con09_foreignLoanIsNotExposedToReturnOrRenewal() throws Exception {
         var book = book(1, 0);
-        var due = LocalDate.now().plusDays(2);
+        var due = TODAY.plusDays(2);
         seedLoan(book, SUBJECT_A, due);
         assertThat(send(loan("return", book, other)).statusCode()).isEqualTo(404);
         assertThat(send(loan("renew/loan", book, other)).statusCode()).isEqualTo(404);
@@ -222,6 +234,7 @@ class LoanConcurrencyTests {
         try {
             assertSafeFailure(send(loan("checkout", book, owner)));
             assertStock(book, 1, 1, 0, 0);
+            assertThat(checkoutCount(SUBJECT_A)).isZero();
         } finally {
             jdbc.execute("DROP TRIGGER tx_test_checkout_rollback");
         }
@@ -272,11 +285,11 @@ class LoanConcurrencyTests {
     @Test
     void con12_renewalChangesOnlyTheDueDate() throws Exception {
         var book = book(1, 0);
-        seedLoan(book, SUBJECT_A, LocalDate.now().plusDays(2));
+        seedLoan(book, SUBJECT_A, TODAY.plusDays(2));
         Long checkout = jdbc.queryForObject("select id from checkout where book_id=?", Long.class, book.id());
-        LocalDate today = LocalDate.now();
+        LocalDate today = TODAY;
         assertThat(send(loan("renew/loan", book, owner)).statusCode()).isEqualTo(200);
-        assertThat(dueDate(book)).isIn(today.plusDays(7).toString(), LocalDate.now().plusDays(7).toString());
+        assertThat(dueDate(book)).isEqualTo(today.plusDays(7).toString());
         assertThat(jdbc.queryForObject("select id from checkout where book_id=?", Long.class, book.id())).isEqualTo(checkout);
         assertStock(book, 1, 0, 1, 0);
     }
@@ -325,8 +338,240 @@ class LoanConcurrencyTests {
         assertThat(send(new Operation("PUT", BOOKS + "checkout?bookId=-1", owner)).statusCode()).isEqualTo(400);
     }
 
+    @Test
+    void signedCategoryControlsPolicyAndStoredDueDate() throws Exception {
+        assertThat(send(new Operation("GET", BOOKS + "loan-policy", null)).statusCode()).isEqualTo(401);
+        var cases = List.of(
+                new PolicyCase(null, "STANDARD", 7, "2024-02-29"),
+                new PolicyCase("student-test", "STUDENT", 27, "2024-03-20"),
+                new PolicyCase("academic-test", "ACADEMIC", 37, "2024-04-01"));
+        for (var terms : cases) {
+            String bearer = token("policy|" + terms.category(), null, terms.claim());
+            var book = book(1, 1);
+            var view = summary(bearer);
+            assertThat(view.path("loanDays").asInt()).isEqualTo(terms.days());
+            assertThat(view.path("category").asText()).isEqualTo(terms.category());
+            assertThat(view.path("maxActiveLoans").asInt()).isEqualTo(5);
+            assertThat(send(loan("checkout", book, bearer)).statusCode()).isEqualTo(200);
+            assertThat(dueDate(book)).isEqualTo(terms.due());
+            assertThat(json.readTree(send(new Operation("GET", BOOKS + "currentloans", bearer)).body())
+                    .get(0).path("dueDate").asText()).isEqualTo(terms.due());
+            assertStock(book, 1, 0, 1, 0);
+        }
+    }
+
+    @Test
+    void roleAndForgedParametersDoNotGrantBorrowerPrivileges() throws Exception {
+        assertThat(summary(admin).path("category").asText()).isEqualTo("STANDARD");
+        assertThat(summary(admin).path("maxActiveLoans").asInt()).isEqualTo(5);
+        for (Object claim : List.of("unknown", "admin", 123, List.of("academic-test"))) {
+            assertThat(summary(token(SUBJECT_A, null, claim)).path("loanDays").asInt()).isEqualTo(7);
+        }
+        var book = book(1, 1);
+        assertThat(send(new Operation("PUT", BOOKS + "checkout?bookId=" + book.id()
+                + "&borrowerCategory=academic-test&userType=admin&userEmail=forged", owner)).statusCode()).isEqualTo(200);
+        assertThat(dueDate(book)).isEqualTo("2024-02-29");
+        assertThat(jdbc.queryForObject("select user_email from checkout where book_id=?", String.class, book.id()))
+                .isEqualTo(SUBJECT_A);
+        assertStock(book, 1, 0, 1, 0);
+    }
+
+    @Test
+    void serverLimitAlsoAppliesToAdminAndLegacyExcessCanBeReturned() throws Exception {
+        var old = seedActive("concurrency|admin", 6);
+        var next = book(1, 1);
+        var rejected = send(loan("checkout", next, admin));
+        assertThat(rejected.statusCode()).isEqualTo(409);
+        assertThat(rejected.body()).contains("Active loan limit reached");
+        assertStock(next, 1, 1, 0, 0);
+        assertThat(send(loan("return", old.get(0), admin)).statusCode()).isEqualTo(200);
+        assertThat(summary(admin).path("remainingCapacity").asInt()).isZero();
+        assertThat(send(loan("return", old.get(1), admin)).statusCode()).isEqualTo(200);
+        assertThat(summary(admin).path("remainingCapacity").asInt()).isEqualTo(1);
+        assertThat(send(loan("checkout", next, admin)).statusCode()).isEqualTo(200);
+        assertThat(summary(admin).path("activeLoans").asInt()).isEqualTo(5);
+        assertStock(next, 1, 0, 1, 0);
+    }
+
+    @Test
+    void renewalUsesCurrentCategoryAndRejectsOverdueWithoutRewritingExistingDates() throws Exception {
+        var studentToken = token(SUBJECT_A, null, "student-test");
+        var academicToken = token(SUBJECT_A, null, "academic-test");
+        var book = book(1, 0);
+        seedLoan(book, SUBJECT_A, TODAY);
+        assertThat(summary(academicToken).path("category").asText()).isEqualTo("ACADEMIC");
+        assertThat(dueDate(book)).isEqualTo(TODAY.toString());
+        assertThat(send(loan("renew/loan", book, academicToken)).statusCode()).isEqualTo(200);
+        assertThat(dueDate(book)).isEqualTo("2024-04-01");
+        assertThat(send(loan("renew/loan", book, studentToken)).statusCode()).isEqualTo(200);
+        assertThat(dueDate(book)).isEqualTo("2024-04-01");
+        assertStock(book, 1, 0, 1, 0);
+
+        var overdue = book(1, 0);
+        seedLoan(overdue, SUBJECT_A, TODAY.minusDays(1));
+        var conflict = send(loan("renew/loan", overdue, studentToken));
+        assertThat(conflict.statusCode()).isEqualTo(409);
+        assertThat(conflict.body()).contains("Overdue loans cannot be renewed");
+        assertThat(dueDate(overdue)).isEqualTo(TODAY.minusDays(1).toString());
+        assertStock(overdue, 1, 0, 1, 0);
+        assertThat(send(loan("return", overdue, studentToken)).statusCode()).isEqualTo(200);
+        assertStock(overdue, 1, 1, 0, 1);
+    }
+
+    @Test
+    void limit01_twoDifferentBooksCompeteForTheOneRemainingSlot() throws Exception {
+        seedActive(SUBJECT_A, 4);
+        var a = book(1, 1);
+        var b = book(1, 1);
+        var responses = statuses(subjectRace(SUBJECT_A, loan("checkout", a, owner), loan("checkout", b, owner)));
+        assertThat(responses).containsExactlyInAnyOrder(200, 409);
+        var candidates = List.of(a, b);
+        for (int i = 0; i < candidates.size(); i++) {
+            int active = responses.get(i) == 200 ? 1 : 0;
+            assertStock(candidates.get(i), 1, 1 - active, active, 0);
+        }
+        assertThat(summary(owner).path("activeLoans").asInt()).isEqualTo(5);
+        assertThat(checkoutCount(SUBJECT_A)).isEqualTo(5);
+    }
+
+    @Test
+    void limit02_multipleDifferentBooksCannotPushTheOwnerAboveFive() throws Exception {
+        seedActive(SUBJECT_A, 3);
+        var books = List.of(book(1, 1), book(1, 1), book(1, 1), book(1, 1));
+        var responses = statuses(subjectRace(SUBJECT_A, books.stream()
+                .map(book -> loan("checkout", book, owner)).toArray(Operation[]::new)));
+        assertThat(responses).containsExactlyInAnyOrder(200, 200, 409, 409);
+        assertThat(checkoutCount(SUBJECT_A)).isEqualTo(5);
+        for (int i = 0; i < books.size(); i++) {
+            int active = responses.get(i) == 200 ? 1 : 0;
+            assertStock(books.get(i), 1, 1 - active, active, 0);
+        }
+    }
+
+    @Test
+    void limit03_returnAndNewBorrowShareTheOwnerLock() throws Exception {
+        var returned = seedActive(SUBJECT_A, 5).getFirst();
+        var requested = book(1, 1);
+        var responses = statuses(subjectRace(SUBJECT_A, loan("return", returned, owner), loan("checkout", requested, owner)));
+        assertThat(responses.getFirst()).isEqualTo(200);
+        assertThat(responses.get(1)).isIn(200, 409);
+        boolean borrowed = responses.get(1) == 200;
+        assertStock(returned, 1, 1, 0, 1);
+        assertStock(requested, 1, borrowed ? 0 : 1, borrowed ? 1 : 0, 0);
+        assertThat(checkoutCount(SUBJECT_A)).isEqualTo(borrowed ? 5 : 4);
+    }
+
+    @Test
+    void limit05_caseSpacingAndUnicodeDoNotShareTheSameLockOrCount() throws Exception {
+        seedActive(SUBJECT_A, 5);
+        var lower = book(1, 1);
+        var padded = book(1, 1);
+        try (var blocker = holdSubjectLock(SUBJECT_A)) {
+            assertThat(send(loan("checkout", lower, other)).statusCode()).isEqualTo(200);
+            assertThat(send(loan("checkout", padded, token(SUBJECT_A + " ", null))).statusCode()).isEqualTo(200);
+            blocker.rollback();
+        }
+        assertThat(checkoutCount(SUBJECT_A)).isEqualTo(5);
+        assertThat(checkoutCount(SUBJECT_B)).isEqualTo(1);
+        assertThat(checkoutCount(SUBJECT_A + " ")).isEqualTo(1);
+        assertStock(lower, 1, 0, 1, 0);
+        assertStock(padded, 1, 0, 1, 0);
+
+        // The SQL/internal boundary supports Unicode legacy identities. The public JWT contract remains ASCII-only.
+        String composed = "unicode|é";
+        String decomposed = "unicode|e\u0301";
+        seedActive(composed, 5);
+        var unicodeBook = book(1, 1);
+        assertThat(send(loan("checkout", unicodeBook, token(decomposed, null))).statusCode()).isEqualTo(401);
+        try (var blocker = holdSubjectLock(composed);
+             var worker = Executors.newSingleThreadExecutor()) {
+            var independent = worker.submit(() -> bookService.checkoutBook(decomposed, unicodeBook.id(), LoanPolicy.Category.STANDARD));
+            assertThat(independent.get(4, TimeUnit.SECONDS).getId()).isEqualTo(unicodeBook.id());
+            blocker.rollback();
+        }
+        assertThat(checkoutCount(composed)).isEqualTo(5);
+        assertThat(checkoutCount(decomposed)).isEqualTo(1);
+        assertStock(unicodeBook, 1, 0, 1, 0);
+    }
+
+    @Test
+    void limit06_rejectedAndRolledBackBorrowDoNotConsumeCapacity() throws Exception {
+        seedActive(SUBJECT_A, 4);
+        var empty = book(0, 0);
+        var available = book(1, 1);
+        var responses = statuses(subjectRace(SUBJECT_A, loan("checkout", empty, owner), loan("checkout", available, owner)));
+        assertThat(responses).containsExactly(409, 200);
+        assertStock(empty, 0, 0, 0, 0);
+        assertStock(available, 1, 0, 1, 0);
+        assertThat(checkoutCount(SUBJECT_A)).isEqualTo(5);
+    }
+
+    private List<BookFixture> seedActive(String subject, int count) {
+        List<BookFixture> loans = new ArrayList<>();
+        for (int i = 0; i < count; i++) {
+            var book = book(1, 0);
+            seedLoan(book, subject, TODAY.minusDays(1));
+            loans.add(book);
+        }
+        return loans;
+    }
+
+    private int checkoutCount(String subject) {
+        return jdbc.queryForObject("""
+                select count(*) from checkout where user_email=? and cast(user_email as binary)=cast(? as binary)
+                """, Integer.class, subject, subject);
+    }
+
+    private JsonNode summary(String bearer) throws Exception {
+        var response = send(new Operation("GET", BOOKS + "loan-policy", bearer));
+        assertThat(response.statusCode()).isEqualTo(200);
+        return json.readTree(response.body());
+    }
+
+    private List<HttpResponse<String>> subjectRace(String subject, Operation... operations) throws Exception {
+        try (var blocker = holdSubjectLock(subject)) {
+            return raceWithBlocker(blocker, () -> awaitWaitingTransactions(null, operations.length), operations);
+        }
+    }
+
+    private Connection holdSubjectLock(String subject) throws SQLException {
+        jdbc.update("insert ignore into loan_subject_lock (subject) values (?)", subject);
+        Connection blocker = dataSource.getConnection();
+        try {
+            blocker.setAutoCommit(false);
+            try (var lock = blocker.prepareStatement("select subject from loan_subject_lock where subject=? for update")) {
+                lock.setString(1, subject);
+                try (var row = lock.executeQuery()) {
+                    assertThat(row.next()).isTrue();
+                }
+            }
+            return blocker;
+        } catch (SQLException | RuntimeException | Error failure) {
+            blocker.close();
+            throw failure;
+        }
+    }
+
+    private record PolicyCase(String claim, String category, int days, String due) { }
+
+    @TestConfiguration
+    static class FixedBusinessTime {
+        @Bean
+        @Primary
+        Clock fixedLoanClock() {
+            return Clock.fixed(Instant.parse("2024-02-22T12:00:00Z"), ZoneOffset.UTC);
+        }
+    }
+
     private List<HttpResponse<String>> race(BookFixture book, Operation... operations) throws Exception {
-        try (Connection blocker = holdBookLock(book); var workers = Executors.newFixedThreadPool(operations.length)) {
+        try (Connection blocker = holdBookLock(book)) {
+            return raceWithBlocker(blocker, () -> awaitWaitingTransactions(book, operations.length), operations);
+        }
+    }
+
+    private List<HttpResponse<String>> raceWithBlocker(Connection blocker, WaitingCheck check, Operation... operations)
+            throws Exception {
+        try (var workers = Executors.newFixedThreadPool(operations.length)) {
             var start = new CountDownLatch(1);
             List<Future<HttpResponse<String>>> results = new ArrayList<>();
             for (Operation operation : operations) {
@@ -339,7 +584,7 @@ class LoanConcurrencyTests {
             }
             try {
                 start.countDown();
-                awaitWaitingTransactions(book, operations.length);
+                check.await();
             } finally {
                 blocker.rollback();
             }
@@ -376,8 +621,9 @@ class LoanConcurrencyTests {
                     select count(distinct w.requesting_engine_transaction_id)
                     from performance_schema.data_lock_waits w
                     join performance_schema.data_locks l on l.engine_lock_id=w.requesting_engine_lock_id
-                    where l.object_schema=database() and l.object_name='book' and l.index_name='PRIMARY' and l.lock_data=?
-                    """, Integer.class, Long.toString(book.id()));
+                    where l.object_schema=database() and l.index_name='PRIMARY'
+                        and ((l.object_name='book' and l.lock_data=?) or l.object_name='loan_subject_lock')
+                    """, Integer.class, book == null ? "" : Long.toString(book.id()));
             if (waiting >= expected) {
                 return;
             }
@@ -405,7 +651,7 @@ class LoanConcurrencyTests {
     }
 
     private void seedLoan(BookFixture book, String subject, LocalDate due) {
-        jdbc.update("insert into checkout (user_email,checkout_date,return_date,book_id) values (?,'2024-02-29',?,?)",
+        jdbc.update("insert into checkout (user_email,checkout_date,return_date,book_id) values (?,'2024-02-15',?,?)",
                 subject, due.toString(), book.id());
     }
 
@@ -445,15 +691,25 @@ class LoanConcurrencyTests {
     private HttpResponse<String> send(Operation operation) throws Exception {
         var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + operation.path()))
                 .timeout(Duration.ofSeconds(12))
-                .header("Authorization", "Bearer " + operation.bearer())
-                .method(operation.method(), HttpRequest.BodyPublishers.noBody()).build();
-        return HTTP.send(request, HttpResponse.BodyHandlers.ofString());
+                .method(operation.method(), HttpRequest.BodyPublishers.noBody());
+        if (operation.bearer() != null) {
+            request.header("Authorization", "Bearer " + operation.bearer());
+        }
+        return HTTP.send(request.build(), HttpResponse.BodyHandlers.ofString());
     }
 
     private String token(String subject, String role) throws Exception {
+        return token(subject, role, null);
+    }
+
+    private String token(String subject, String role, Object borrowerCategory) throws Exception {
         var claims = new JWTClaimsSet.Builder().issuer(issuer).audience(audience).subject(subject)
-                .expirationTime(Date.from(Instant.now().plusSeconds(180))).claim("userType", role).build();
+                .expirationTime(Date.from(Instant.now().plusSeconds(180))).claim("userType", role).claim(LoanPolicy.CATEGORY_CLAIM, borrowerCategory).build();
         return IsolatedHttpFixture.sign(claims, signingKey, JWSAlgorithm.RS256, "JWT");
+    }
+
+    private interface WaitingCheck {
+        void await() throws InterruptedException;
     }
 
     private record Operation(String method, String path, String bearer) {

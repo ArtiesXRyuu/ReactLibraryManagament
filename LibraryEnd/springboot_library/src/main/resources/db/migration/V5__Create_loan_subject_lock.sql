@@ -1,0 +1,3 @@
+CREATE TABLE loan_subject_lock (
+    subject VARCHAR(45) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin NOT NULL PRIMARY KEY
+) ENGINE=InnoDB;

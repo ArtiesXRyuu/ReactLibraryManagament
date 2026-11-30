@@ -35,6 +35,7 @@ export const LoansModal: React.FC<{ shelfCurrentLoan: ShelfCurrentLoans, mobile:
                                     </div>
                                 </div>
                                 <hr/>
+                                <p>Due date: <time dateTime={props.shelfCurrentLoan.dueDate}>{props.shelfCurrentLoan.dueDate}</time></p>
                                 {props.shelfCurrentLoan.daysLeft > 0 &&
                                     <p className='text-secondary'>
                                         Due in {props.shelfCurrentLoan.daysLeft} days.
@@ -47,7 +48,7 @@ export const LoansModal: React.FC<{ shelfCurrentLoan: ShelfCurrentLoans, mobile:
                                 }
                                 {props.shelfCurrentLoan.daysLeft < 0 &&
                                     <p className='text-danger'>
-                                        Past due by {props.shelfCurrentLoan.daysLeft} days.
+                                        Past due by {Math.abs(props.shelfCurrentLoan.daysLeft)} days.
                                     </p>
                                 }
                                 <div className='list-group mt-3'>
@@ -69,7 +70,7 @@ export const LoansModal: React.FC<{ shelfCurrentLoan: ShelfCurrentLoans, mobile:
                                                     'list-group-item list-group-item-action'
                                             }>
                                         {props.shelfCurrentLoan.daysLeft < 0 ?
-                                            'Late dues cannot be renewed' : 'Renew loan for 7 days'
+                                            'Overdue loans cannot be renewed' : 'Renew loan'
                                         }
                                     </button>
                                 </div>

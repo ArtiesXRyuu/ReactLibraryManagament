@@ -10,7 +10,7 @@ public class Student extends User {
     private int studentNumber;
 
     public Student(String firstName, String lastName, String email, Date dateOfBirth, String password,int maxBook, int studentNumber) {
-        super(firstName, lastName, "S", dateOfBirth, password, maxBook, studentNumber);
+        super(firstName, lastName, email, dateOfBirth, password, maxBook, studentNumber);
         this.studentNumber = studentNumber;
     }
 

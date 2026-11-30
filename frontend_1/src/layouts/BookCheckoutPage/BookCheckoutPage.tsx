@@ -1,3 +1,5 @@
+import { LoanPolicySummary } from "../../models/LoanPolicySummary";
+import { loanErrorMessage } from "../../lib/loanErrors";
 import { useEffect, useState } from "react";
 import BookModel from "../../models/BookModel";
 import ReviewModel from "../../models/ReviewModel";
@@ -25,7 +27,9 @@ export const BookCheckoutPage = () => {
     const [isLoadingUserReview, setIsLoadingUserReview] = useState(true);
 
     // Loans Count State
-    const [currentLoansCount, setCurrentLoansCount] = useState(0);
+    const [loanPolicy, setLoanPolicy] = useState<LoanPolicySummary>();
+    const [loanError, setLoanError] = useState<string>();
+    const [policyRefresh, setPolicyRefresh] = useState(0);
     const [isLoadingCurrentLoansCount, setIsLoadingCurrentLoansCount] = useState(true);
 
     // Is Book Check Out?
@@ -138,7 +142,7 @@ export const BookCheckoutPage = () => {
     useEffect(() => {
         const fetchUserCurrentLoansCount = async () => {
             if (authState && authState.isAuthenticated) {
-                const url = `http://localhost:8080/api/books/secure/currentloans/count`;
+                const url = `http://localhost:8080/api/books/secure/loan-policy`;
                 const requestOptions = {
                     method: 'GET',
                     headers: {
@@ -151,7 +155,7 @@ export const BookCheckoutPage = () => {
                     throw new Error('Something went wrong!');
                 }
                 const currentLoansCountResponseJson = await currentLoansCountResponse.json();
-                setCurrentLoansCount(currentLoansCountResponseJson);
+                setLoanPolicy(currentLoansCountResponseJson);
             }
             setIsLoadingCurrentLoansCount(false);
         }
@@ -159,7 +163,7 @@ export const BookCheckoutPage = () => {
             setIsLoadingCurrentLoansCount(false);
             setHttpError(error.message);
         })
-    }, [authState, isCheckedOut]);
+    }, [authState, isCheckedOut, policyRefresh]);
 
     useEffect(() => {
         const fetchUserCheckedOutBook = async () => {
@@ -214,8 +218,13 @@ export const BookCheckoutPage = () => {
         };
         const checkoutResponse = await fetch(url, requestOptions);
         if (!checkoutResponse.ok) {
-            throw new Error('Something went wrong!');
+            setLoanError(await loanErrorMessage(checkoutResponse));
+            if (checkoutResponse.status === 409) {
+                setPolicyRefresh(value => value + 1);
+            }
+            return;
         }
+        setLoanError(undefined);
         setIsCheckedOut(true);
     }
 
@@ -262,7 +271,7 @@ export const BookCheckoutPage = () => {
                             <StarsReview rating={totalStars} size={32} />
                         </div>
                     </div>
-                    <CheckoutAndReviewBox book={book} mobile={false} currentLoansCount={currentLoansCount}
+                    <CheckoutAndReviewBox book={book} mobile={false} loanPolicy={loanPolicy} loanError={loanError}
                                           isAuthenticated={authState?.isAuthenticated} isCheckedOut={isCheckedOut}
                                           checkoutBook={checkoutBook} isReviewLeft={isReviewLeft} submitReview={submitReview}/>
                 </div>
@@ -286,7 +295,7 @@ export const BookCheckoutPage = () => {
                         <StarsReview rating={totalStars} size={32} />
                     </div>
                 </div>
-                <CheckoutAndReviewBox book={book} mobile={true} currentLoansCount={currentLoansCount}
+                <CheckoutAndReviewBox book={book} mobile={true} loanPolicy={loanPolicy} loanError={loanError}
                                       isAuthenticated={authState?.isAuthenticated} isCheckedOut={isCheckedOut}
                                       checkoutBook={checkoutBook} isReviewLeft={isReviewLeft} submitReview={submitReview}/>
                 <hr />

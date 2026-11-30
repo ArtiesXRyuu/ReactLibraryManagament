@@ -85,7 +85,7 @@ fi
 {
 printf "GRANT SELECT ON performance_schema.data_lock_waits TO 'library_test'@'%%';\n"
 printf "GRANT SELECT ON performance_schema.data_locks TO 'library_test'@'%%';\n"
-for schema in library_fresh_test library_legacy_test library_compare_test library_drift_test \
+for schema in library_fresh_test library_prior_test library_legacy_test library_compare_test library_drift_test \
     library_invalid_duplicate_test library_invalid_orphan_test library_invalid_inventory_test \
     library_invalid_date_test library_invalid_incomplete_test library_invalid_late_test \
     library_constraints_test library_indexes_test library_demo_test library_operator_source_test library_operator_test; do
@@ -127,6 +127,7 @@ trust=("-Djavax.net.ssl.trustStore=$work/trust.p12" -Djavax.net.ssl.trustStorePa
     "LIBRARY_JPA_TEST_PASSWORD=$MYSQL_PASSWORD" "LIBRARY_TEST_OIDC_ISSUER=$issuer" "OKTA_OAUTH2_ISSUER=$issuer" \
     "OKTA_OAUTH2_AUDIENCE=$audience" "LIBRARY_TEST_SIGNING_KEY=$work/signing.key" \
     LIBRARY_SECURITY_ALLOWED_ORIGINS=https://frontend.example.test \
+    LIBRARY_LOANS_STUDENT_CLAIM_VALUE=student-test LIBRARY_LOANS_ACADEMIC_CLAIM_VALUE=academic-test \
     "${maven[@]}" "${offline[@]}" -B -ntp "${maven_options[@]}" "-DargLine=\"${trust[0]}\" ${trust[1]}" clean verify
 
 jar=target/demo-0.0.1-SNAPSHOT.jar
@@ -138,8 +139,9 @@ from pathlib import Path
 from zipfile import ZipFile
 
 expected = {"com.example.demo.DemoApplicationTests": 28,
-            "com.example.demo.LoanConcurrencyTests": 15,
-            "com.example.LibraryEnd.migration.MySqlMigrationTests": 12,
+            "com.example.demo.LoanConcurrencyTests": 24,
+            "com.example.LibraryEnd.service.LoanPolicyTests": 14,
+            "com.example.LibraryEnd.migration.MySqlMigrationTests": 13,
             "com.example.LibraryEnd.config.RequiredDataSourceConfigurationTests": 6,
             "com.example.LibraryEnd.repository.MySqlPersistenceTests": 3}
 for suite, minimum in expected.items():
@@ -200,6 +202,7 @@ PYTHON
 
 "${isolated[@]}" "SPRING_DATASOURCE_URL=$jdbc_url" "SPRING_DATASOURCE_USERNAME=$MYSQL_USER" \
     "SPRING_DATASOURCE_PASSWORD=$MYSQL_PASSWORD" SPRING_JPA_HIBERNATE_DDLAUTO=validate \
+    LIBRARY_LOANS_STUDENT_CLAIM_VALUE=student-test LIBRARY_LOANS_ACADEMIC_CLAIM_VALUE=academic-test \
     "OKTA_OAUTH2_ISSUER=$issuer" "OKTA_OAUTH2_AUDIENCE=$audience" SERVER_ADDRESS=127.0.0.1 SERVER_PORT=0 \
     "$java" "${trust[@]}" -jar "$jar" > "$work/backend.log" 2>&1 &
 app_pid=$!
@@ -214,7 +217,7 @@ until grep -q 'Started LibraryEndApplication' "$work/backend.log"; do
     sleep 1
 done
 migration_history=$(mysql -N -e "SELECT GROUP_CONCAT(version ORDER BY installed_rank) FROM flyway_schema_history WHERE success=1 AND version IS NOT NULL")
-[[ $migration_history == 1,2,3,4 ]]
+[[ $migration_history == 1,2,3,4,5 ]]
 printf 'Flyway successful versions: %s\n' "$migration_history"
 grep 'No migration necessary' "$work/backend.log"
 grep 'Found 5 JPA repository interfaces' "$work/backend.log"
@@ -226,6 +229,7 @@ printf 'Executable JAR anonymous GET /api/books: HTTP %s\n' "$status"
 [[ $status == 200 ]]
 python3 - "$http_port" "$issuer" "$audience" "$work/signing.key" <<'PYTHON'
 import base64
+import datetime
 import json
 import subprocess
 import sys
@@ -239,11 +243,13 @@ port, issuer, audience, key = sys.argv[1:]
 def encode(data):
     return base64.urlsafe_b64encode(data).rstrip(b"=")
 
-def token(role):
+def token(role, subject="jar-test-subject", category=None):
     header = {"alg": "RS256", "kid": "library-test", "typ": "JWT"}
-    claims = {"iss": issuer, "aud": audience, "sub": "jar-test-subject", "exp": int(time.time()) + 180}
+    claims = {"iss": issuer, "aud": audience, "sub": subject, "exp": int(time.time()) + 180}
     if role:
         claims["userType"] = role
+    if category:
+        claims["borrowerCategory"] = category
     unsigned = b".".join(encode(json.dumps(part).encode()) for part in (header, claims))
     signature = subprocess.check_output(["openssl", "dgst", "-sha256", "-sign", key], input=unsigned)
     return (unsigned + b"." + encode(signature)).decode()
@@ -290,6 +296,25 @@ if request("GET", f"/api/books/{book_id}", None, 200)["copiesAvailable"] != 1:
 histories = request("GET", "/api/histories/secure/mine", user_token, 200)["_embedded"]["histories"]
 if sum(history["title"] == title for history in histories) != 1:
     sys.exit("JAR loan lifecycle did not preserve one history snapshot")
+
+for claim, category, days in ((None, "STANDARD", 7), ("student-test", "STUDENT", 27),
+                              ("academic-test", "ACADEMIC", 37)):
+    borrower = token(None, "jar-policy-" + category, claim)
+    policy_path = "/api/books/secure/loan-policy"
+    view = request("GET", policy_path, borrower, 200)
+    if (view["category"], view["loanDays"], view["remainingCapacity"]) != (category, days, 5):
+        sys.exit("JAR reported an unexpected borrower policy")
+    request("PUT", f"/api/books/secure/checkout?bookId={book_id}", borrower, 200)
+    stored = request("GET", "/api/books/secure/currentloans", borrower, 200)[0]["dueDate"]
+    today = datetime.datetime.now(datetime.timezone.utc).date()
+    due = today + datetime.timedelta(days=days)
+    if due.weekday() >= 5:
+        due += datetime.timedelta(days=7 - due.weekday())
+    if stored != due.isoformat():
+        sys.exit("JAR persisted an unexpected due date")
+    request("PUT", f"/api/books/secure/return?bookId={book_id}", borrower, 200)
+    print(f"Executable JAR policy {category}: {days} days, due date and return verified")
+
 
 PYTHON
 kill "$app_pid"
