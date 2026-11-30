@@ -10,7 +10,7 @@
 	</parent>
 	<groupId>com.example</groupId>
 	<artifactId>demo</artifactId>
-	<version>0.0.1-SNAPSHOT</version>
+	<version>1.0.0-rc.1</version>
 	<name>demo</name>
 	<description>Demo project for Spring Boot</description>
 
@@ -109,6 +109,7 @@
 
 
 	<build>
+		<finalName>library-backend</finalName>
 		<plugins>
 			<plugin>
 				<groupId>org.apache.maven.plugins</groupId>
@@ -166,7 +167,16 @@
 				<configuration>
 					<includeTestScope>false</includeTestScope>
 					<outputFormat>json</outputFormat>
+					<outputDirectory>${project.build.outputDirectory}/META-INF/sbom</outputDirectory>
+					<outputName>application.cdx</outputName>
 				</configuration>
+				<executions>
+					<execution>
+						<id>default</id>
+						<phase>generate-resources</phase>
+						<goals><goal>makeAggregateBom</goal></goals>
+					</execution>
+				</executions>
 			</plugin>
 			<plugin>
 				<groupId>org.springframework.boot</groupId>

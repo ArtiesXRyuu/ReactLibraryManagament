@@ -6,9 +6,26 @@ The API is a stateless OAuth 2.0 Resource Server. The React application uses the
 
 The previous server-side Okta adapter installed a login flow and overrode the authentication converter through a Spring Security configurer. The backend now uses the BOM-managed Spring Security Resource Server and JOSE modules directly, through the Spring Boot dependency management. Browser OAuth state is handled by the frontend. The API does not create login sessions or accept bearer tokens via cookies, form parameters, or query parameters. CSRF checks are disabled for this bearer-only API. Revisit that decision before adding cookie-based authentication.
 
+```mermaid
+sequenceDiagram
+    participant B as Reader browser
+    participant A as Auth0
+    participant S as Spring Resource Server
+    participant D as MySQL
+    B->>A: Authorize using PKCE and API audience
+    A-->>B: Code at HTTPS login callback
+    B->>A: Redeem code with PKCE verifier
+    A-->>B: Access token
+    B->>S: Authorized API request with access token
+    S->>A: Discover issuer and load signing keys over HTTPS
+    S->>S: Validate token, role and exact subject
+    S->>D: Query or mutate scoped data
+    S-->>B: Return scoped response
+```
+
 ## Token validation
 
-Spring Security's Nimbus decoder discovers the signing keys from a single configured issuer. Discovery and key requests require HTTPS and retain JVM certificate and hostname verification. The API permits RS256 only and accepts the generic `JWT` type used by the default Auth0 access-token profile and the `at+jwt` type. It checks the signature, exact issuer, expiration, optional not-before time, and expected API audience. Spring's timestamp validator permits its default 60-second clock skew. The API requires an expiration and a JSON string subject that is nonblank, ASCII, and fits the current identity columns.
+Spring Security's Nimbus decoder discovers signing keys from a single configured issuer on the first bearer request. Public catalog startup can proceed while that provider is unavailable. Protected requests fail closed when access tokens cannot be verified. Discovery and key requests require HTTPS and retain JVM certificate and hostname verification. The API permits RS256 only and accepts the generic `JWT` type used by the default Auth0 access-token profile and the `at+jwt` type. It checks the signature, exact issuer, expiration, optional not-before time, and expected API audience. Spring's timestamp validator permits its default 60-second clock skew. The API requires an expiration and a JSON string subject that is nonblank, ASCII, and fits the current identity columns.
 
 | Backend setting | Meaning |
 | --- | --- |
@@ -30,6 +47,15 @@ Build-time `VITE_OIDC_ISSUER`, `VITE_OIDC_CLIENT_ID`, `VITE_OIDC_AUDIENCE`, and 
 The test issuer publishes synthetic discovery metadata and keys for signature validation. Actual external sign-in, callback, logout, refresh, and issuance of the matching audience and role claims remain unverified. See [frontend setup](../../frontend_1/README.md) for tenant configuration requirements.
 
 See [Access control matrix](access-control-matrix.md) and [Identity and resource ownership](identity-and-ownership.md).
+
+## Live verification checklist
+
+1. In the authorized Auth0 tenant, use a SPA client and a separate API audience. Set the exact discovered HTTPS issuer on the backend and its origin on the frontend. Set Allowed Callback URLs to the exact HTTPS `/login/callback` URL. Register the same app origin for allowed logout URLs and web origins.
+2. Emit `userType` and `borrowerCategory` in the **access token** from trusted provider-side authorization data. Test a normal account and a staff account. Confirm that only the exact string `admin` grants server-side administration.
+3. Confirm provider-controlled category values before enabling the two exact mappings. A missing or unexpected category uses the standard seven-day term. The 27-day student and 37-day academic durations are provisional portfolio policies. [Borrower category rules](../architecture/borrower-categories.md)
+4. Exercise the callback, reload or token refresh, logout, and switching between test identities. Check that protected history, loans, and messages stay scoped to the current subject. Verify that ID tokens or the wrong audience fail closed. Keep tokens and tenant account data outside reports.
+
+**Status** Live Auth0 and its claims are NOT RUN. Browser verification used the real React SDK against a disposable HTTPS OIDC fixture.
 
 ## Stage 04.1 verification
 

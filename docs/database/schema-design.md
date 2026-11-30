@@ -14,13 +14,50 @@ All IDs are generated `BIGINT AUTO_INCREMENT` primary keys, mapped as Java Long.
 | `messages` | `user_email`, `admin_email`, `title` VARCHAR(45), `question`, `response` TEXT, `closed` TINYINT(1) | Owner, title, question and closed flag required. Staff owner and response remain optional. Closed flag defaults to 0 with a CHECK for 0/1. |
 | `review` | `user_email` VARCHAR(45), `date` DATETIME(6), `rating` DECIMAL(3,2), `book_id` BIGINT, `review_description` TEXT | Owner, book, time and rating required. Restrict FK and unique owner/book. Rating CHECK accepts 0–5, matching the existing submission UI and preserving existing decimals such as 4.25. |
 
-```text
-Original                     After V4
-book <.. checkout.book_id    book <── RESTRICT FK ── checkout.book_id
-book <.. review.book_id      book <── RESTRICT FK ── review.book_id
-history (snapshot)           history (independent snapshot)
-messages                     messages
+## Entity relationships after V5
+
+```mermaid
+erDiagram
+    BOOK ||--o{ CHECKOUT : "active loans"
+    BOOK ||--o{ REVIEW : "ratings"
+    BOOK {
+        bigint id PK
+        varchar title
+        int copies
+        int copies_available
+    }
+    CHECKOUT {
+        bigint id PK
+        bigint book_id FK
+        varchar user_email
+        date checkout_date
+        date return_date
+    }
+    REVIEW {
+        bigint id PK
+        bigint book_id FK
+        varchar user_email
+        decimal rating
+        datetime date
+    }
+    HISTORY {
+        bigint id PK
+        varchar user_email
+        varchar title
+        date returned_date
+    }
+    MESSAGES {
+        bigint id PK
+        varchar user_email
+        varchar admin_email
+        boolean closed
+    }
+    LOAN_SUBJECT_LOCK {
+        varchar subject PK
+    }
 ```
+
+Owners are signed external subjects while history, messages, and subject locks are separate entities without account-table foreign keys.
 
 ## Unicode, identity and time
 

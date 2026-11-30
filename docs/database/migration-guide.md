@@ -2,7 +2,7 @@
 
 ## Configuration and versions
 
-Spring Boot 3.2.0 manages Flyway core and its MySQL module at 9.22.3. Use MySQL 8.0.46 for the verified deployment and test path. The migrations use MySQL 8 CHECK enforcement and utf8mb4 0900 collations. Flyway is enabled by Spring Boot, checksum validation runs on migrate, clean is disabled, and baseline-on-migrate is false. Hibernate runs in `validate` mode after Flyway.
+Spring Boot 4.1.3 manages Flyway core and its MySQL module at 12.4.0. The verified runtime is the hardened MySQL 8.4.13 LTS image. MySQL 8.0.46 is used as a disposable transfer source. The migrations use MySQL 8 CHECK enforcement and utf8mb4 0900 collations. Flyway is enabled by Spring Boot, checksum validation runs on migrate, clean is disabled, and baseline-on-migrate is false. Hibernate runs in `validate` mode after Flyway.
 
 | Version | Migration and effect |
 | --- | --- |
@@ -22,7 +22,7 @@ Use a restored isolated copy first. Quiesce all writers before preflight and kee
 2. Run the read-only original-schema and data check with the target settings from a protected environment. Use an account with permission to inspect tables and any triggers, views, events and routines. Independently confirm there are no extra objects if the account has limited metadata visibility.
 
    ```bash
-   jar=target/demo-0.0.1-SNAPSHOT.jar
+   jar=target/library-backend.jar
    java -Dloader.main=com.example.LibraryEnd.migration.LegacyBaseline -cp "$jar" \
      org.springframework.boot.loader.launch.PropertiesLauncher --check
    ```
@@ -37,6 +37,33 @@ Use a restored isolated copy first. Quiesce all writers before preflight and kee
    ```
 
 4. Start the application with the migration account and verified settings. Flyway runs V2–V5 and Hibernate validates the result. Compare domain row counts, important sample values, schema definitions and migration history with the rehearsal. A legacy baseline entry is a `BASELINE` marker rather than a V1 SQL checksum. Versions 2–5 and all versions on a fresh database are tracked and validated. Keep application writers stopped until comparison passes.
+
+## Moving a populated V5 database from MySQL 8.0 to 8.4
+
+The default Compose volume for 8.4 is `library-db-v84`. The older `library-db` volume remains separate. Keep the 8.0 volume untouched and retain a verified backup. Never point the new service at the old data directory.
+
+1. Stop writes on the authorized 8.0 source. Rehearse with a disposable database first. Use the source version's classic client and take a protected logical dump. For example, run the following with an operator-managed login path for the source and a new output file.
+
+   ```bash
+   (umask 077; set -o noclobber; mysqldump --login-path=library-maintenance \
+     --single-transaction --no-tablespaces --set-gtid-purged=OFF --hex-blob \
+     --skip-add-drop-table --default-character-set=utf8mb4 library > library-v5-backup.sql)
+   sha256sum library-v5-backup.sql
+   ```
+
+2. Start only the new MySQL service and wait for database health. Independently check that the destination contains no application tables. Restore into that empty schema before starting the backend.
+
+   ```bash
+   docker compose --env-file .env.local up --build --wait mysql
+   docker compose --env-file .env.local exec -T mysql sh -c \
+     'MYSQL_PWD="$MYSQL_PASSWORD" mysql --default-character-set=utf8mb4 -u"$MYSQL_USER" "$MYSQL_DATABASE"' \
+     < library-v5-backup.sql
+   docker compose --env-file .env.local up --build --wait
+   ```
+
+3. Compare row counts and representative dates, images, stock, subject collations and private records against the source. Check Flyway history and confirm Hibernate validation before restoring access. Keep the old installation recoverable until the comparison passes.
+
+The automated rehearsal created V5 in a disposable 8.0.46 instance, inserted fictional records across all domain tables, and restored them to an empty 8.4 schema. The 13 data and Flyway rows matched exactly in logical dumps. The restored database retained the binary case-sensitive subject collation, and normal application startup validated Hibernate mappings and Flyway checksums. User databases and physical volumes were outside this rehearsal.
 
 ## Failure and recovery
 

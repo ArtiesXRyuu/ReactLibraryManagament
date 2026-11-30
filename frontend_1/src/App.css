@@ -59,7 +59,27 @@ main:focus { outline: 0 !important; }
 .hero-content { padding: clamp(2rem, 6vw, 5rem); align-self: center; }
 .hero-content p { color: var(--quiet); font-size: 1.12rem; max-width: 33ch; margin-block: 0 1.5rem; }
 .hero-content .btn span { margin-left: .5em; }
-.home-hero > img { width: 100%; height: 100%; min-height: 18rem; object-fit: cover; object-position: 55% 52%; }
+.hero-art {
+    display: grid; place-items: center; min-height: 18rem; overflow: hidden;
+    background: radial-gradient(ellipse at 32% 6%, #537562, transparent 60%), #214739;
+}
+.hero-spines {
+    width: min(78%, 21rem); height: 12.3rem; display: flex; gap: .4rem; align-items: end;
+    padding: 0 .6rem; border-bottom: .52rem solid #bc9c73;
+    box-shadow: 0 1rem 1.25rem -.92rem #101e16;
+}
+.hero-spines i {
+    flex: 1; height: 78%; display: block; border-radius: .2rem .35rem .13rem .13rem;
+    background: linear-gradient(90deg, #0003 0 9%, transparent 14% 86%, #0002 94%),
+        linear-gradient(0deg, transparent 0 12%, #fff5 12% 14%, transparent 14% 20%, #fff5 20% 22%, transparent 22%),
+        #d4a26d;
+    box-shadow: 2px 0 5px #14271d5e, inset 2px 0 0 #fff3;
+}
+.hero-spines i:nth-child(2) { height: 91%; flex: 1.24; background-color: #bc7960; }
+.hero-spines i:nth-child(3) { height: 67%; background-color: #e5d1aa; }
+.hero-spines i:nth-child(4) { height: 85%; flex: 1.3; background-color: #77a291; }
+.hero-spines i:nth-child(5) { height: 70%; background-color: #ccaa72; }
+.hero-spines i:nth-child(6) { height: 77%; background-color: #8d9cad; transform: rotate(9deg); transform-origin: bottom left; }
 .home-section { padding-block: .25rem 4.25rem; }
 .section-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .4rem 1rem; }
 .section-heading h2 { margin-bottom: .75rem; }
@@ -136,7 +156,8 @@ main:focus { outline: 0 !important; }
     .nav-links.nav-open { display: flex; }
     .nav-spacer { display: none; }
     .home-hero, .split-grid { grid-template-columns: 1fr; }
-    .home-hero > img { min-height: 0; height: 13rem; }
+    .hero-art { min-height: 12rem; }
+    .hero-spines { height: 9.5rem; }
     .book-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .search-form { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
     .search-form > :first-child { grid-column: 1 / -1; }

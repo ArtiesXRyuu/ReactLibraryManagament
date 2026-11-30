@@ -5,7 +5,7 @@ COPY .mvn .mvn
 RUN --mount=type=cache,target=/root/.m2 sh mvnw -B -ntp dependency:go-offline
 COPY src/main src/main
 RUN --mount=type=cache,target=/root/.m2 sh mvnw -B -ntp -DskipTests package && \
-    cp target/demo-0.0.1-SNAPSHOT.jar /app.jar
+    cp target/library-backend.jar /app.jar
 
 FROM eclipse-temurin:21-jre-alpine@sha256:5d7689f47d670aca766b9503a70bccc2d73b4eb9221ae8f714ae958313c4ce70
 RUN addgroup -S -g 10001 library && adduser -S -D -H -u 10001 -G library library

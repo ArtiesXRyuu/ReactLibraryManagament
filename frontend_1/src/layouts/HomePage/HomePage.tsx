@@ -1,5 +1,4 @@
 import { Link } from 'react-router-dom';
-import shelfPhoto from '../../Images/PublicImages/image-2.jpg';
 import { api } from '../../lib/api';
 import { useResource } from '../../lib/useResource';
 import { SearchBook } from '../SearchBooksPage/components/SearchBook';
@@ -14,7 +13,9 @@ export function HomePage() {
                 <p>Explore the library catalog, check what’s available, and keep track of the books you borrow.</p>
                 <Link className="btn btn-primary" to="/search">Explore the catalog <span aria-hidden="true">→</span></Link>
             </div>
-            <img src={shelfPhoto} alt="Books lined up on a library shelf" fetchPriority="high" />
+            <div className="hero-art" aria-hidden="true">
+                <div className="hero-spines"><i /><i /><i /><i /><i /><i /></div>
+            </div>
         </section>
         <section className="shell home-section" aria-labelledby="browse-heading">
             <div className="section-heading">

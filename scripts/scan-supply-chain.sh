@@ -10,7 +10,6 @@ cache=${LIBRARY_TRIVY_CACHE:-"$work/cache"}
 mkdir -p "$cache"
 cache=$(cd "$cache" && pwd)
 scanner=aquasec/trivy@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
-mysql=mysql:8.0.46@sha256:7dcddc01f13bab2f15cde676d44d01f61fc9f99fe7785e86196dfc07d358ae2b
 trust=()
 if [[ -n ${LIBRARY_TRIVY_CA_BUNDLE:-} ]]; then
     trust=(-v "$LIBRARY_TRIVY_CA_BUNDLE:/scan-ca.pem:ro" -e SSL_CERT_FILE=/scan-ca.pem)
@@ -57,9 +56,6 @@ case "${1:-}" in
         status=0
         for service in backend frontend mysql; do
             image="library-$service:$2"
-            if [[ $service == mysql ]]; then
-                image=$mysql
-            fi
             docker save -o "$work/image.tar" "$image"
             trivy image --java-db-repository ghcr.io/aquasecurity/trivy-java-db:1 --format cyclonedx \
                 --input /input/image.tar --output "/report/$service-image.cdx.json"

@@ -6,6 +6,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 # Shell variables normally take precedence over --env-file in Compose.
 unset LIBRARY_DB_ROOT_PASSWORD LIBRARY_DB_PASSWORD LIBRARY_HTTP_PORT LIBRARY_IMAGE_TAG
 unset TEST_APP_ORIGIN TEST_OIDC_PORT TEST_FILES OKTA_OAUTH2_ISSUER OKTA_OAUTH2_AUDIENCE OKTA_OAUTH2_CLIENT_ID
+unset LIBRARY_LOANS_ZONE LIBRARY_LOANS_STUDENT_CLAIM_VALUE LIBRARY_LOANS_ACADEMIC_CLAIM_VALUE
 unset VITE_OIDC_ISSUER VITE_OIDC_AUDIENCE VITE_OIDC_CLIENT_ID VITE_API_BASE_URL LIBRARY_SECURITY_ALLOWED_ORIGINS
 work=$(mktemp -d)
 project="library-test-$(openssl rand -hex 6)"
@@ -87,7 +88,7 @@ certutil -N --empty-password -d "sql:$work/browser/.pki/nssdb"
 certutil -A -n 'Disposable Library Test CA' -t 'C,,' -d "sql:$work/browser/.pki/nssdb" -i "$work/ca.crt"
 
 "${compose[@]}" config --quiet
-"${compose[@]}" build backend frontend
+"${compose[@]}" build mysql backend frontend
 "${compose[@]}" up -d --no-build --wait --wait-timeout 140
 python3 frontend_1/e2e/tls-proxy.py "$app_port" "$http_port" "$work" &
 proxy_pid=$!
@@ -130,7 +131,7 @@ probe readiness | grep -F '"status":"UP"'
 curl --noproxy '*' --cacert "$work/ca.crt" -fsS "$app_origin/api/books" | python3 -c 'import json,sys; assert json.load(sys.stdin)["page"]["totalElements"] == 6'
 "${compose[@]}" stop frontend backend mysql
 "${compose[@]}" logs --no-color backend | grep -F 'Shutdown completed' > /dev/null
-for name in backend frontend; do
+for name in backend frontend mysql; do
     docker image inspect "library-$name:${LIBRARY_TEST_IMAGE_TAG:-e2e}" \
         --format '{{index .RepoTags 0}} {{.Size}} bytes runtime user={{.Config.User}}'
 done

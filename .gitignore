@@ -34,3 +34,8 @@ id_ed25519
 # Local security scan output
 /security-scan-output/
 .gitleaks-report.*
+
+# Local IDE settings and verification artifacts
+.idea/
+*.iml
+/release/

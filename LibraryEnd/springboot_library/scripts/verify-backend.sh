@@ -27,6 +27,7 @@ fi
 
 work=$(mktemp -d)
 container=
+legacy_container=
 oidc_pid=
 app_pid=
 cleanup() {
@@ -38,13 +39,15 @@ cleanup() {
             wait "$pid" 2>/dev/null || true
         fi
     done
-    if [[ -n $container ]]; then
-        docker stop --time 10 "$container" >/dev/null 2>&1 || true
-        if ! docker rm -fv "$container" >/dev/null; then
-            printf 'Could not remove verification container %s.\n' "$container" >&2
-            result=1
+    for database in "$container" "$legacy_container"; do
+        if [[ -n $database ]]; then
+            docker stop --time 10 "$database" >/dev/null 2>&1 || true
+            if ! docker rm -fv "$database" >/dev/null; then
+                printf 'Could not remove verification container %s.\n' "$database" >&2
+                result=1
+            fi
         fi
-    fi
+    done
     if ! rm -r -- "$work"; then
         result=1
     fi
@@ -59,8 +62,9 @@ trap 'exit 143' TERM
 
 printf 'MYSQL_ROOT_PASSWORD=%s\nMYSQL_PASSWORD=%s\nMYSQL_USER=library_test\nMYSQL_DATABASE=library_jpa_test\n' \
     "$(openssl rand -hex 24)" "$(openssl rand -hex 24)" > "$work/mysql.env"
+docker build --tag library-mysql:verification ../../mysql
 container=$(docker create --publish 127.0.0.1::3306 --env-file "$work/mysql.env" \
-    mysql@sha256:7dcddc01f13bab2f15cde676d44d01f61fc9f99fe7785e86196dfc07d358ae2b --skip-log-bin)
+    library-mysql:verification --skip-log-bin)
 docker start "$container" >/dev/null
 
 mysql() {
@@ -89,7 +93,8 @@ printf "GRANT SELECT ON performance_schema.data_locks TO 'library_test'@'%%';\n"
 for schema in library_fresh_test library_prior_test library_legacy_test library_compare_test library_drift_test \
     library_invalid_duplicate_test library_invalid_orphan_test library_invalid_inventory_test \
     library_invalid_date_test library_invalid_incomplete_test library_invalid_late_test \
-    library_constraints_test library_indexes_test library_demo_test library_operator_source_test library_operator_test; do
+    library_constraints_test library_indexes_test library_demo_test library_operator_source_test library_operator_test \
+    library_transfer_test; do
     printf "CREATE DATABASE %s; GRANT ALL ON %s.* TO 'library_test'@'%%';\n" "$schema" "$schema"
 done
 } | docker exec -i "$container" sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -u root'
@@ -131,7 +136,7 @@ trust=("-Djavax.net.ssl.trustStore=$work/trust.p12" -Djavax.net.ssl.trustStorePa
     LIBRARY_LOANS_STUDENT_CLAIM_VALUE=student-test LIBRARY_LOANS_ACADEMIC_CLAIM_VALUE=academic-test \
     "${maven[@]}" "${offline[@]}" -B -ntp "${maven_options[@]}" "-Dlibrary.test.jvmArgs=\"${trust[0]}\" ${trust[1]}" clean verify
 
-jar=target/demo-0.0.1-SNAPSHOT.jar
+jar=target/library-backend.jar
 python3 - "$jar" <<'PY'
 import hashlib
 import sys
@@ -143,6 +148,7 @@ expected = {"com.example.demo.DemoApplicationTests": 34,
             "com.example.demo.LoanConcurrencyTests": 28,
             "com.example.LibraryEnd.service.LoanPolicyTests": 14,
             "com.example.LibraryEnd.migration.MySqlMigrationTests": 13,
+            "com.example.LibraryEnd.config.JwtConfigurationTests": 2,
             "com.example.LibraryEnd.config.RequiredDataSourceConfigurationTests": 6,
             "com.example.LibraryEnd.repository.MySqlPersistenceTests": 3}
 for suite, minimum in expected.items():
@@ -201,22 +207,34 @@ if result.returncode != 1 or expected not in log or "HikariPool-1 - Starting" in
 print("Executable JAR rejected missing datasource settings before opening a pool (exit 1).")
 PYTHON
 
-"${isolated[@]}" "SPRING_DATASOURCE_URL=$jdbc_url" "SPRING_DATASOURCE_USERNAME=$MYSQL_USER" \
-    "SPRING_DATASOURCE_PASSWORD=$MYSQL_PASSWORD" SPRING_JPA_HIBERNATE_DDLAUTO=validate \
-    LIBRARY_LOANS_STUDENT_CLAIM_VALUE=student-test LIBRARY_LOANS_ACADEMIC_CLAIM_VALUE=academic-test \
-    "OKTA_OAUTH2_ISSUER=$issuer" "OKTA_OAUTH2_AUDIENCE=$audience" SERVER_ADDRESS=127.0.0.1 SERVER_PORT=0 \
-    "$java" "${trust[@]}" -jar "$jar" > "$work/backend.log" 2>&1 &
-app_pid=$!
-deadline=$((SECONDS + 45))
-until grep -q 'Started LibraryEndApplication' "$work/backend.log"; do
-    if ! kill -0 "$app_pid" 2>/dev/null || (( SECONDS >= deadline )); then
-        printf 'Executable JAR startup failed or timed out.\n' >&2
-        grep -E 'APPLICATION FAILED|Caused by:|Error starting ApplicationContext' "$work/backend.log" \
-            | sed -E 's/(jdbc:mysql:\/\/)[^[:space:]]+/\1[redacted]/g' >&2 || true
-        exit 1
-    fi
-    sleep 1
-done
+start_jar() {
+    local url=$1 log=$2 token_issuer=${3:-$issuer} deadline=$((SECONDS + 60))
+    "${isolated[@]}" "SPRING_DATASOURCE_URL=$url" "SPRING_DATASOURCE_USERNAME=$MYSQL_USER" \
+        "SPRING_DATASOURCE_PASSWORD=$MYSQL_PASSWORD" SPRING_JPA_HIBERNATE_DDLAUTO=validate \
+        LIBRARY_LOANS_STUDENT_CLAIM_VALUE=student-test LIBRARY_LOANS_ACADEMIC_CLAIM_VALUE=academic-test \
+        "OKTA_OAUTH2_ISSUER=$token_issuer" "OKTA_OAUTH2_AUDIENCE=$audience" SERVER_ADDRESS=127.0.0.1 SERVER_PORT=0 \
+        "$java" "${trust[@]}" -jar "$jar" > "$log" 2>&1 &
+    app_pid=$!
+    until grep -q 'Started LibraryEndApplication' "$log"; do
+        if ! kill -0 "$app_pid" 2>/dev/null || (( SECONDS >= deadline )); then
+            printf 'Executable JAR startup failed or timed out.\n' >&2
+            grep -E 'APPLICATION FAILED|Caused by:|Error starting ApplicationContext' "$log" \
+                | sed -E 's/(jdbc:mysql:\/\/)[^[:space:]]+/\1[redacted]/g' >&2 || true
+            exit 1
+        fi
+        sleep 1
+    done
+}
+
+stop_jar() {
+    local status=0
+    kill "$app_pid"
+    wait "$app_pid" || status=$?
+    app_pid=
+    [[ $status == 0 || $status == 143 ]]
+}
+
+start_jar "$jdbc_url" "$work/backend.log"
 migration_history=$(mysql -N -e "SELECT GROUP_CONCAT(version ORDER BY installed_rank) FROM flyway_schema_history WHERE success=1 AND version IS NOT NULL")
 [[ $migration_history == 1,2,3,4,5 ]]
 printf 'Flyway successful versions: %s\n' "$migration_history"
@@ -342,12 +360,58 @@ if not any(entry["id"] == message["id"] and entry["closed"] and entry["response"
 
 
 PYTHON
-kill "$app_pid"
-if wait "$app_pid"; then
-    shutdown_status=0
-else
-    shutdown_status=$?
-fi
-app_pid=
-[[ $shutdown_status == 0 || $shutdown_status == 143 ]]
+stop_jar
 grep 'HikariPool-1 - Shutdown completed' "$work/backend.log"
+
+# Use an unused loopback HTTPS endpoint to check the anonymous startup contract.
+start_jar "$jdbc_url" "$work/anonymous.log" 'https://127.0.0.1:1'
+anonymous_port=$(sed -nE 's/^.*Tomcat started on port ([0-9]+).*$/\1/p' "$work/anonymous.log")
+[[ $(curl --noproxy '*' -sS --max-time 5 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$anonymous_port/api/books") == 200 ]]
+[[ $(curl --noproxy '*' -sS --max-time 10 -o /dev/null -w '%{http_code}' -H 'Authorization: Bearer synthetic-unverified-token' \
+    "http://127.0.0.1:$anonymous_port/api/histories/secure/mine") == 401 ]]
+stop_jar
+printf 'Unavailable issuer smoke passed: public catalog 200, unverified bearer rejected with 401.\n'
+
+# Rehearse a logical V5 transfer with a separate 8.0 engine and volumes.
+legacy_container=$(docker create --publish 127.0.0.1::3306 --env-file "$work/mysql.env" \
+    mysql:8.0.46@sha256:7dcddc01f13bab2f15cde676d44d01f61fc9f99fe7785e86196dfc07d358ae2b --skip-log-bin)
+docker start "$legacy_container" >/dev/null
+legacy_port=$(docker port "$legacy_container" 3306/tcp | awk -F: '{print $NF}')
+legacy_mysql() {
+    docker exec -i "$legacy_container" sh -c \
+        'MYSQL_PWD="$MYSQL_PASSWORD" mysql --connect-timeout=2 -h127.0.0.1 -u"$MYSQL_USER" --default-character-set=utf8mb4 "$MYSQL_DATABASE" "$@"' mysql "$@"
+}
+deadline=$((SECONDS + 90))
+until legacy_mysql -N -e 'SELECT 1' >/dev/null 2>&1; do
+    if (( SECONDS >= deadline )); then
+        printf 'Disposable MySQL 8.0 transfer source did not become ready.\n' >&2
+        exit 1
+    fi
+    sleep 1
+done
+start_jar "jdbc:mysql://127.0.0.1:$legacy_port/library_jpa_test?sslMode=REQUIRED" "$work/transfer-source.log"
+stop_jar
+legacy_mysql < scripts/v5-transfer-fixture.sql
+[[ $(legacy_mysql -N -e "SELECT GROUP_CONCAT(version ORDER BY installed_rank) FROM flyway_schema_history WHERE success=1") == 1,2,3,4,5 ]]
+
+dump() {
+    local engine=$1 schema=$2
+    shift 2
+    docker exec "$engine" sh -c \
+        'MYSQL_PWD="$MYSQL_PASSWORD" mysqldump -h127.0.0.1 -u"$MYSQL_USER" --single-transaction --set-gtid-purged=OFF --no-tablespaces --hex-blob --skip-extended-insert --skip-add-drop-table "$@"' \
+        mysqldump "$@" "$schema"
+}
+dump "$legacy_container" library_jpa_test > "$work/v5-transfer.sql"
+mysql --default-character-set=utf8mb4 --database=library_transfer_test < "$work/v5-transfer.sql"
+dump "$container" library_transfer_test --no-create-info > "$work/restored-rows.sql"
+sed -n '/^INSERT INTO /p' "$work/v5-transfer.sql" > "$work/source-rows"
+sed -n '/^INSERT INTO /p' "$work/restored-rows.sql" > "$work/target-rows"
+[[ $(wc -l < "$work/source-rows") == 13 ]]
+cmp "$work/source-rows" "$work/target-rows"
+[[ $(mysql --database=library_transfer_test -N -e "SELECT COUNT(DISTINCT user_email) FROM checkout") == 2 ]]
+[[ $(mysql --database=library_transfer_test -N -e "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND collation_name='utf8mb4_0900_bin'") == 6 ]]
+start_jar "${jdbc_url/library_jpa_test/library_transfer_test}" "$work/transfer-target.log"
+grep 'No migration necessary' "$work/transfer-target.log"
+grep 'Initialized JPA EntityManagerFactory' "$work/transfer-target.log"
+stop_jar
+printf 'Verified logical MySQL 8.0-to-8.4 V5 transfer with matching rows, exact collation and Hibernate validation.\n'

@@ -14,14 +14,17 @@ import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.security.oauth2.core.OAuth2Error;
 import org.springframework.security.oauth2.core.OAuth2TokenValidatorResult;
 import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
+import org.springframework.security.oauth2.jwt.BadJwtException;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtClaimNames;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.jwt.JwtDecoderInitializationException;
 import org.springframework.security.oauth2.jwt.JwtIssuerValidator;
 import org.springframework.security.oauth2.jwt.JwtTypeValidator;
 import org.springframework.security.oauth2.jwt.JwtValidators;
 import org.springframework.security.oauth2.jwt.MappedJwtClaimSetConverter;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
+import org.springframework.security.oauth2.jwt.SupplierJwtDecoder;
 import org.springframework.util.StringUtils;
 import org.springframework.web.client.RestTemplate;
 
@@ -39,6 +42,18 @@ class JwtConfiguration {
             throw new IllegalStateException("Configure an HTTPS OIDC issuer and a distinct API audience and client ID");
         }
 
+        // Public routes can start without discovery. Verify every bearer token when it is used.
+        var discoveryDecoder = new SupplierJwtDecoder(() -> discoverDecoder(issuer, audience, clientId));
+        return token -> {
+            try {
+                return discoveryDecoder.decode(token);
+            } catch (JwtDecoderInitializationException unavailableIssuer) {
+                throw new BadJwtException("Access token verification is unavailable");
+            }
+        };
+    }
+
+    private JwtDecoder discoverDecoder(String issuer, String audience, String clientId) {
         var requestFactory = new JdkClientHttpRequestFactory(HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(5)).build());
         requestFactory.setReadTimeout(Duration.ofSeconds(5));

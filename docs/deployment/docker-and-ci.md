@@ -11,7 +11,7 @@ docker compose --env-file .env.local ps
 docker compose --env-file .env.local down
 ```
 
-The frontend is available at `http://127.0.0.1:4173` by default. The frontend proxies same-origin `/api/` requests to the backend. The backend and MySQL are reachable only on the Compose networks, and MySQL has a separate internal network. The database uses the `library-db` named volume. The application connects as `library_app` with `sslMode=REQUIRED`. Replacing credentials in the environment file does not update an existing MySQL user's password. Keep the private configuration and named volume together during normal restarts.
+The frontend is available at `http://127.0.0.1:4173` by default. The frontend proxies same-origin `/api/` requests to the backend. The backend and MySQL are reachable only on the Compose networks, and MySQL has a separate internal network. The database uses the `library-db-v84` named volume. Keep an existing 8.0 volume separate and use the [logical transfer procedure](../database/migration-guide.md#moving-a-populated-v5-database-from-mysql-80-to-84). The application connects as `library_app` with `sslMode=REQUIRED`. Replacing credentials in the environment file does not update an existing MySQL user's password. Keep the private configuration and named volume together during normal restarts.
 
 ### Images and runtime settings
 
@@ -19,9 +19,9 @@ The frontend is available at `http://127.0.0.1:4173` by default. The frontend pr
 | --- | --- | --- |
 | Backend | Eclipse Temurin Java 21 and the Maven 3.9.5 Wrapper | Eclipse Temurin Java 21.0.13.1 JRE on Alpine, UID 10001 |
 | Frontend | Node.js 24 on Alpine, lockfile-based install, Vite | Official Nginx 1.30.8 on Alpine slim, UID 101 |
-| Database | Upstream Oracle MySQL image | MySQL 8.0.46 with a persistent local volume |
+| Database | Pinned official MySQL image and a pinned Go builder for gosu | Hardened MySQL 8.4.13 LTS with a persistent local volume |
 
-The Dockerfiles and Compose file pin upstream images by digest. In the local verification run Docker reported 278,609,480 bytes for the backend image and 19,685,351 bytes for the frontend image. Both images built and ran with the declared non-root identities. Runtime images contain the packaged executable or static assets and omit the source tree, dependency caches, and private configuration. The backend and frontend use read-only root filesystems, writable temporary filesystems, dropped capabilities, and no-new-privileges. The JVM uses container memory limits when present. Local Compose leaves resource ceilings to the host. Configure explicit limits and monitor capacity for shared deployments.
+The Dockerfiles pin upstream images by digest. In the local release candidate build Docker reported 278,610,033 bytes for the backend, 19,511,649 for the frontend and 820,144,053 for MySQL. The backend and frontend built and ran with the declared non-root identities. Their runtime images contain the packaged executable or static assets and omit the source tree, dependency caches, and private configuration. The backend and frontend use read-only root filesystems, writable temporary filesystems, dropped capabilities, and no-new-privileges. The JVM uses container memory limits when present. Local Compose leaves resource ceilings to the host. Configure explicit limits and monitor capacity for shared deployments.
 
 Flyway applies V1–V5 at backend startup. JDBC connectivity is part of backend readiness. Liveness reflects the application process and stays independent of MySQL. Both probes return status only. Nginx serves `/healthz` and blocks Actuator requests at the frontend. SPA routes fall back to `index.html`, hashed assets have immutable caching, and API and HTML responses use `no-store`. Content Security Policy uses the application origin and configured HTTPS origins. API requests have a 1.5 MiB gateway limit. Nginx access logging is disabled to avoid collecting request query data. The backend receives SIGTERM and drains requests before closing its datasource.
 
@@ -35,11 +35,25 @@ A build behind a managed HTTPS proxy may require the operator's CA in the builde
 
 ## Automation
 
+```mermaid
+flowchart LR
+    Ref[GitHub CI event] --> Back[Backend tests and coverage]
+    Ref --> Front[Frontend tests and Docker Compose E2E]
+    Ref --> Scan[Source and Git-history scans]
+    Back --> Evidence[Verified artifacts and reports]
+    Front --> Evidence
+    Scan --> Evidence
+    Dispatch[Approved manual release preparation] --> Version[Check version and build images]
+    Version --> Gate[Scan runtime images]
+    Gate --> Package[Manifest, SBOMs and checksums]
+```
+
+
 The CI workflow has independent backend, frontend and container, and source security jobs. It runs the real MySQL verifier, JaCoCo and Vitest thresholds, Vite build, Playwright on Compose, npm and Maven dependency scans, image and license scans, and Gitleaks. It uploads test, coverage, build and redacted scan artifacts. Jobs use read-only repository permissions and disable checkout credential persistence. Action revisions are pinned to commit SHAs verified against their upstream tags. [GitHub Actions source repositories](https://github.com/actions)
 
 The release workflow accepts a checked version string through a manual trigger. It builds tagged local images, scans them, and packages a Docker archive, image SBOMs, source revision, and SHA-256 checksums. Uploading these build artifacts is separate from registry permissions, GitHub Releases, and production deployment. Hosted Actions and release runs are pending execution.
 
-The scanner reports all runtime image findings. Its gate fails on high or critical advisories with a published fix. Known findings in the pinned MySQL image must be evaluated before shipping the stack. Preserve the upstream scan evidence and verify a vendor-patched compatible image before changing the digest.
+The scanner reports all runtime image findings. Its gate fails on high or critical advisories with a published fix. The hardened MySQL 8.4 candidate passed this gate in the recorded scan. Read the [MySQL audit](../security/mysql-image-audit.md) and [operator release gates](release-candidate.md).
 
 ## Troubleshooting
 

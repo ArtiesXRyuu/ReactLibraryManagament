@@ -1,13 +1,14 @@
 services:
   mysql:
-    image: mysql:8.0.46@sha256:7dcddc01f13bab2f15cde676d44d01f61fc9f99fe7785e86196dfc07d358ae2b
+    image: library-mysql:${LIBRARY_IMAGE_TAG:-local}
+    build: ./mysql
     environment:
       MYSQL_DATABASE: library
       MYSQL_USER: library_app
       MYSQL_PASSWORD: ${LIBRARY_DB_PASSWORD:?Set LIBRARY_DB_PASSWORD in a private env file}
       MYSQL_ROOT_PASSWORD: ${LIBRARY_DB_ROOT_PASSWORD:?Set LIBRARY_DB_ROOT_PASSWORD in a private env file}
     volumes:
-      - library-db:/var/lib/mysql
+      - library-db-v84:/var/lib/mysql
     networks:
       - database
     healthcheck:
@@ -30,6 +31,9 @@ services:
       OKTA_OAUTH2_AUDIENCE: ${OKTA_OAUTH2_AUDIENCE:-urn:library:api}
       OKTA_OAUTH2_CLIENT_ID: ${OKTA_OAUTH2_CLIENT_ID:-library-public-spa}
       LIBRARY_SECURITY_ALLOWED_ORIGINS: ${LIBRARY_SECURITY_ALLOWED_ORIGINS:-}
+      LIBRARY_LOANS_ZONE: ${LIBRARY_LOANS_ZONE:-UTC}
+      LIBRARY_LOANS_STUDENT_CLAIM_VALUE: ${LIBRARY_LOANS_STUDENT_CLAIM_VALUE:-}
+      LIBRARY_LOANS_ACADEMIC_CLAIM_VALUE: ${LIBRARY_LOANS_ACADEMIC_CLAIM_VALUE:-}
     depends_on:
       mysql:
         condition: service_healthy
@@ -75,4 +79,4 @@ networks:
   web:
 
 volumes:
-  library-db:
+  library-db-v84:

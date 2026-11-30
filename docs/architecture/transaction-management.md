@@ -25,6 +25,16 @@ The locking helper requires an existing transaction. The controllers call the pr
 
 Optimistic locking would add a version column and require handling the checkout/history side effects of a losing transaction. Conditional atomic stock updates can solve the last-copy counter, but would still require transaction coordination with duplicate loans, return and renewal ownership, and delete. Managed pessimistic locking fits the existing schema and makes the whole per-book decision serial while keeping unrelated books independent. Contention costs one blocking row lock on a popular book.
 
+```mermaid
+flowchart TD
+    BR[Borrow or return] --> SL[Acquire exact subject row lock]
+    SL --> BL[Acquire book row write lock]
+    Other[Renew, review, or inventory update] --> BL
+    BL --> Rules[Read current state and apply operation rules]
+    Rules --> End[Commit writes or roll back]
+    End --> Release[MySQL releases locks]
+```
+
 ## Rollback, errors, and legacy stock
 
 The runtime invariant for eligible inventory mutations is `copies = copies_available + active_checkout_count`. The count runs under the book lock. Existing rows that violate it are reported as HTTP 409 and retain their current values. Renewal does not touch either quantity. A read-only diagnostic for an operator, from an approved read-only copy, is:

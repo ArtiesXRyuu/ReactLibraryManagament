@@ -41,7 +41,7 @@ jobs:
           path: |
             LibraryEnd/springboot_library/target/surefire-reports/*.xml
             LibraryEnd/springboot_library/target/site/jacoco/
-            LibraryEnd/springboot_library/target/demo-*-SNAPSHOT.jar
+            LibraryEnd/springboot_library/target/library-backend.jar
             LibraryEnd/springboot_library/target/classes/META-INF/sbom/application.cdx.json
             security-scan-output/maven-vulnerabilities.json
 

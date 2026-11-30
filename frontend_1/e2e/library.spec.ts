@@ -1,9 +1,21 @@
 import { expect, test, type Page } from '@playwright/test';
+import { join } from 'node:path';
 
-const books = Array.from({ length: 6 }, (_, index) => `E2E İstanbul ${index + 1}`);
-const message = 'E2E reading-room hours';
+const books = [
+    'İstanbul Reading Atlas', 'The Quiet Stacks', 'Notes from the Reading Room',
+    'A Field Guide to Archives', 'Designing Better Libraries', 'The Saturday Book Club'
+];
+const message = 'Reading-room hours';
 const reply = 'The reading room opens at nine.';
 let firstBookPath: string;
+
+async function capture(page: Page, name: string) {
+    const directory = process.env.TEST_SCREENSHOT_DIR;
+    if (directory) {
+        await page.evaluate(() => window.scrollTo(0, 0));
+        await page.screenshot({ path: join(directory, name + '.jpg'), quality: 82, animations: 'disabled' });
+    }
+}
 
 async function login(page: Page, account: 'Reader' | 'Other reader' | 'Administrator') {
     await page.getByRole('button', { name: 'Continue to sign in' }).click();
@@ -33,11 +45,11 @@ test('admin creates catalog books, adjusts inventory, and deletes a disposable b
     await login(page, 'Administrator');
     await expect(page.getByRole('heading', { name: 'Library administration' })).toBeVisible();
 
-    for (const title of [...books, 'E2E removable book']) {
+    for (const title of [...books, 'Temporary Stock Sample']) {
         await page.getByLabel('Title', { exact: true }).fill(title);
-        await page.getByLabel('Author').fill('E2E author');
+        await page.getByLabel('Author').fill('Fictional Demo Author');
         await page.getByLabel('Category').selectOption('FE');
-        await page.getByLabel('Description').fill('Synthetic library fixture.');
+        await page.getByLabel('Description').fill('A fictional guide to community collections and reading spaces, created for the demo catalog.');
         await page.getByLabel('Total copies').fill('2');
         await page.getByRole('button', { name: 'Add book' }).click();
         await expect(page.getByText('Book added to the catalog.')).toBeVisible();
@@ -51,7 +63,7 @@ test('admin creates catalog books, adjusts inventory, and deletes a disposable b
     await inventory.getByRole('button', { name: 'Remove a copy' }).click();
     await expect(inventory.getByText('2 available · 2 total')).toBeVisible();
 
-    const removable = page.getByRole('listitem').filter({ hasText: 'E2E removable book' });
+    const removable = page.getByRole('listitem').filter({ hasText: 'Temporary Stock Sample' });
     const deleteButton = removable.getByRole('button', { name: 'Delete book' });
     await deleteButton.click();
     await expect(page.getByRole('button', { name: 'Cancel' })).toBeFocused();
@@ -60,6 +72,7 @@ test('admin creates catalog books, adjusts inventory, and deletes a disposable b
     await deleteButton.click();
     await page.getByRole('button', { name: 'Delete permanently' }).click();
     await expect(removable).toHaveCount(0);
+    await capture(page, 'administration');
 });
 
 test('anonymous desktop and mobile browse, search, read details, and reach the sign-in boundary', async ({ page }) => {
@@ -72,14 +85,21 @@ test('anonymous desktop and mobile browse, search, read details, and reach the s
         await expect(page.getByRole('link', { name: 'Skip to content' })).toBeFocused();
         await page.keyboard.press('Enter');
         await expect(page.getByRole('main')).toBeFocused();
+        if (width === 1440) {
+            await expect(page.getByRole('link', { name: books[0], exact: true })).toBeVisible();
+            await capture(page, 'home');
+        }
         await page.getByRole('link', { name: 'Explore the catalog' }).click();
         await expect(page.getByText('6 books', { exact: true })).toBeVisible();
+        if (width === 1440) await capture(page, 'catalog');
         await page.getByRole('searchbox', { name: 'Book title' }).fill(books[0]);
         await page.getByRole('combobox', { name: 'Category' }).selectOption('FE');
         await expect(page.getByText('1 book', { exact: true })).toBeVisible();
         await page.getByRole('link', { name: books[0], exact: true }).click();
         await expect(page.getByRole('heading', { name: books[0] })).toBeVisible();
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+        await expect(page.getByRole('link', { name: 'Sign in to borrow or rate' })).toBeVisible();
+        await capture(page, width === 390 ? 'mobile' : 'book-details');
         firstBookPath = new URL(page.url()).pathname;
         await page.getByRole('link', { name: 'Sign in to borrow or rate' }).click();
         await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
@@ -108,6 +128,8 @@ test('reader borrows five books, renews, returns, checks history, rates and send
 
     await page.getByRole('link', { name: 'My shelf' }).click();
     const loan = page.getByRole('article').filter({ hasText: books[0] });
+    await expect(loan).toBeVisible();
+    await capture(page, 'bookshelf');
     await loan.getByRole('button', { name: 'Renew loan' }).click();
     await expect(page.getByText('Loan renewed.')).toBeVisible();
     await loan.getByRole('button', { name: 'Return book' }).click();

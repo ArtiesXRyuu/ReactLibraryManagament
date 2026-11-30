@@ -12,16 +12,16 @@ bash scripts/scan-supply-chain.sh dependencies
 bash scripts/scan-supply-chain.sh images e2e
 ```
 
-The backend and Compose verifiers require Java 21, Docker, Bash, OpenSSL, curl, and Python 3.11 or newer. The Compose verifier also needs `certutil` from the NSS tools and a Playwright Chromium installation. Set `TEST_CHROMIUM_EXECUTABLE` to use a compatible installed Chromium. The frontend uses Node.js 22.13 or 24 and npm 10 or later. The coverage outputs are under `target/site/jacoco` and `frontend_1/coverage`.
+The backend and Compose verifiers require Java 21, Docker, Bash, OpenSSL, curl, and Python 3.11 or newer. Point `JAVA_HOME` to the JDK 21 installation. Maven's CycloneDX goal runs in online mode. The Compose verifier also needs `certutil` from the NSS tools and a Playwright Chromium installation. Set `TEST_CHROMIUM_EXECUTABLE` to use a compatible installed Chromium. The frontend uses Node.js 22.13 or 24 and npm 10 or later. The coverage outputs are under `target/site/jacoco` and `frontend_1/coverage`.
 
-| Report | Baseline lines / branches / methods or functions | Stage 05 lines / branches / methods or functions | Minimums |
-| --- | --- | --- | --- |
-| Backend JaCoCo 0.8.16 | 89.21% / 67.29% / 94.04% | 89.25% / 67.29% / 94.04% | 85% / 63% / 90% |
-| Frontend Vitest V8 4.1.12 | 64.48% / 58.88% / 52.97% | 69.01% / 65.08% / 60.71% | 62% / 55% / 51% |
+| Report | Stage 04 | Stage 05 | Release candidate | Minimums |
+| --- | --- | --- | --- | --- |
+| Backend JaCoCo 0.8.16 | 89.21% / 67.29% / 94.04% | 89.25% / 67.29% / 94.04% | 88.83% / 67.66% / 93.51% | 85% / 63% / 90% |
+| Frontend Vitest V8 4.1.12 | 64.48% / 58.88% / 52.97% | 69.01% / 65.08% / 60.71% | 69.01% / 65.08% / 60.71% | 62% / 55% / 51% |
 
-The frontend statement gate is 60% against a measured 66.30%. The API client measured 90.90% lines, 86.84% branches, and 88% functions. The config, controller, and service packages measured 95.93%, 93.10%, and 94.58% line coverage. Their respective branch measurements were 63.51%, 55.56%, and 78.31%. The package floors allow 88% line and 50% branch coverage. The global and per-module floors are below the measured baseline to account for normal changes without losing coverage. The Auth0 session module measured 15.90% lines in Vitest. Browser runs exercise its real login, routing, and logout paths separately. Coverage includes application source and omits test code and framework-generated coverage boilerplate.
+The percentages are line, branch, and method or function coverage. The frontend statement gate is 60% against a measured 66.30%. The API client measured 90.90% lines, 86.84% branches, and 88% functions. At the candidate revision, the config, controller, and service packages measured 96.88%, 90.80%, and 93.60% line coverage. Their respective branch measurements were 64.86%, 55.56%, and 78.31%. The package floors require 88% line and 50% branch coverage. The Auth0 session module measured 15.90% lines in Vitest. The browser suite exercises its login, routing, and logout paths with a synthetic issuer. Coverage includes application source and omits test code and framework-generated coverage boilerplate.
 
-The existing 96 backend and 22 frontend tests were retained. The isolated JAR verifier passed all 98 backend tests with zero failures or skips. Vitest passed 24 tests with zero failures or skips. New tests check disclosure through health endpoints, checkout rollback on a detected deadlock, literal rendering of catalog text, and shelf refresh and history after return.
+Stage 05 retained the existing 96 backend and 22 frontend tests. Its 98 backend and 24 frontend tests passed with zero failures or skips. Its additions check disclosure through health endpoints, checkout rollback on a detected deadlock, literal rendering of catalog text, and shelf refresh and history after return.
 
 ## Fullstack isolation
 
@@ -43,7 +43,7 @@ The Maven plugin generated a CycloneDX 1.6 SBOM with 116 backend components. npm
 
 The source scan checks the current commit and all accessible history with 100% redaction. The targeted rule detects literal database passwords in Spring's properties. The historical credential in the original commit and the unrelated public OAuth client ID are recorded in separate findings. The credential's activity or reuse has not been verified. Use the credential provider to revoke or rotate it if active, update affected bindings, and confirm the old credential is unusable. See [secret management](../security/secret-management.md).
 
-## Final local results
+## Stage 05 baseline results
 
 | Verification | Result |
 | --- | --- |
@@ -56,4 +56,19 @@ The source scan checks the current commit and all accessible history with 100% r
 
 Trivy 0.76.2 used the database v2 snapshot updated on November 30, 2026 at 01:09 UTC and Java database v1 updated at 00:59 UTC. Image results included Alpine SecDB, Oracle OVAL, GitHub advisories, and Go vulnerability data. The archived report records the source of each match. The Maven scanner matched package identifiers from the CycloneDX report and warned about unsupported hash variants in that report. A separate check of 150 resolved Maven coordinates, including test scope, found no matches in the snapshot of 36,756 active GitHub-reviewed advisories. npm queried the npm registry audit service. These results reflect the data available during verification. [Trivy advisory data sources](https://trivy.dev/docs/latest/guide/scanner/vulnerability/)
 
-The previously tested unprivileged Nginx base returned 97 matches including 26 high or critical matches with fixes. The official Alpine slim Nginx 1.30.8 image reduced it to 1 match. The MySQL 8.0 tag still pointed to the pinned 8.0.46 digest. A trial scan of the official 8.0.46 Debian variant returned 710 matches, including 87 high or critical matches with fixes. No gate-passing MySQL 8.0.46 variant was verified. Keep the database image finding open before distribution or deployment.
+The previously tested unprivileged Nginx base returned 97 matches including 26 high or critical matches with fixes. The official Alpine slim Nginx 1.30.8 image reduced it to 1 match. The MySQL 8.0 tag still pointed to the pinned 8.0.46 digest. A trial scan of the official 8.0.46 Debian variant returned 710 matches, including 87 high or critical matches with fixes.
+
+## Release candidate results
+
+| Verification | Result |
+| --- | --- |
+| Maven clean verify and executable JAR | 100 tests passed. Coverage gates passed. Flyway V1–V5, Hibernate validation, signed HTTP, and an unavailable issuer were verified. Public browsing remained available and a bearer token that could not be verified returned 401. |
+| Frontend install, TypeScript, Vitest, and production build | 24 tests passed. Vitest measured 69.01% lines, 65.08% branches, and 60.71% functions. |
+| Playwright and Compose | Four scenarios passed with synthetic users. Readiness, graceful shutdown, database persistence, and disposable project cleanup passed. |
+| MySQL logical transfer | A fresh MySQL 8.0.46 source was restored into a separate MySQL 8.4.13 V5 schema. All 13 logical rows matched byte-for-byte in the dump, including Flyway history. Exact subject collation and Hibernate validation passed. |
+| Container audit | The backend had four matches, the frontend one, and MySQL three. All three images sustained the gate of zero HIGH or CRITICAL matches with a published fix. |
+| Maven and npm dependency audit | Neither audit returned a match in the datasets used. |
+| Gitleaks | Current source passed. Full history returned exit 17 and two redacted findings, including the historical credential. |
+| Workflow lint and version check | Local verification passed. Hosted GitHub Actions and live Auth0 are NOT RUN. |
+
+The release candidate adds two focused tests for issuer configuration and discovery failure. The existing behavioral checks and thresholds are preserved. The [image audit](../security/mysql-image-audit.md) records the final MySQL provenance and advisories, and the [release checklist](../deployment/release-candidate.md) records pending external verification.
