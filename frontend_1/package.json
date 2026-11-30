@@ -12,7 +12,9 @@
     "typecheck": "tsc --noEmit",
     "build": "npm run typecheck && vite build",
     "test": "vitest run",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test:e2e": "playwright test",
+    "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
     "@auth0/auth0-react": "2.30.0",
@@ -23,6 +25,7 @@
     "react-router-dom": "7.18.7"
   },
   "devDependencies": {
+    "@playwright/test": "1.65.1",
     "@testing-library/jest-dom": "6.9.1",
     "@testing-library/react": "16.3.3",
     "@testing-library/user-event": "14.6.13",
@@ -30,6 +33,7 @@
     "@types/react": "^18.3.0",
     "@types/react-dom": "^18.3.0",
     "@vitejs/plugin-react": "6.3.0",
+    "@vitest/coverage-v8": "4.1.12",
     "jsdom": "31.0.1",
     "typescript": "5.9.3",
     "vite": "8.4.0",

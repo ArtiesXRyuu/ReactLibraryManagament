@@ -1,0 +1,78 @@
+services:
+  mysql:
+    image: mysql:8.0.46@sha256:7dcddc01f13bab2f15cde676d44d01f61fc9f99fe7785e86196dfc07d358ae2b
+    environment:
+      MYSQL_DATABASE: library
+      MYSQL_USER: library_app
+      MYSQL_PASSWORD: ${LIBRARY_DB_PASSWORD:?Set LIBRARY_DB_PASSWORD in a private env file}
+      MYSQL_ROOT_PASSWORD: ${LIBRARY_DB_ROOT_PASSWORD:?Set LIBRARY_DB_ROOT_PASSWORD in a private env file}
+    volumes:
+      - library-db:/var/lib/mysql
+    networks:
+      - database
+    healthcheck:
+      test: ["CMD-SHELL", "MYSQL_PWD=\"$$MYSQL_PASSWORD\" mysql --connect-timeout=2 -h127.0.0.1 -u\"$$MYSQL_USER\" -D\"$$MYSQL_DATABASE\" -Nse 'SELECT 1'"]
+      interval: 5s
+      timeout: 4s
+      retries: 30
+      start_period: 10s
+    stop_grace_period: 40s
+
+  backend:
+    image: library-backend:${LIBRARY_IMAGE_TAG:-local}
+    build: ./LibraryEnd/springboot_library
+    environment:
+      SERVER_FORWARD_HEADERS_STRATEGY: framework
+      SPRING_DATASOURCE_URL: "jdbc:mysql://mysql:3306/library?sslMode=REQUIRED"
+      SPRING_DATASOURCE_USERNAME: library_app
+      SPRING_DATASOURCE_PASSWORD: ${LIBRARY_DB_PASSWORD:?Set LIBRARY_DB_PASSWORD in a private env file}
+      OKTA_OAUTH2_ISSUER: ${OKTA_OAUTH2_ISSUER:-https://auth.example.invalid/}
+      OKTA_OAUTH2_AUDIENCE: ${OKTA_OAUTH2_AUDIENCE:-urn:library:api}
+      OKTA_OAUTH2_CLIENT_ID: ${OKTA_OAUTH2_CLIENT_ID:-library-public-spa}
+      LIBRARY_SECURITY_ALLOWED_ORIGINS: ${LIBRARY_SECURITY_ALLOWED_ORIGINS:-}
+    depends_on:
+      mysql:
+        condition: service_healthy
+    networks:
+      - database
+      - web
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,size=64m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    stop_grace_period: 35s
+
+  frontend:
+    image: library-frontend:${LIBRARY_IMAGE_TAG:-local}
+    build:
+      context: ./frontend_1
+      args:
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-}
+        VITE_OIDC_ISSUER: ${VITE_OIDC_ISSUER:-}
+        VITE_OIDC_CLIENT_ID: ${VITE_OIDC_CLIENT_ID:-}
+        VITE_OIDC_AUDIENCE: ${VITE_OIDC_AUDIENCE:-}
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${LIBRARY_HTTP_PORT:-4173}:8080"
+    networks:
+      - web
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,size=32m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+networks:
+  database:
+    internal: true
+  web:
+
+volumes:
+  library-db:

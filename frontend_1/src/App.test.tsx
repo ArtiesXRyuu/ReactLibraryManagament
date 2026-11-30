@@ -193,3 +193,44 @@ it('allows a zero rating, refreshes the book summary, and prevents a further sub
     expect(await screen.findByText('0.00 / 5')).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Submit rating' })).not.toBeInTheDocument();
 });
+
+it('renders catalog text literally and keeps unrecognized cover formats out of the image source', async () => {
+    const description = 'The catalog preserved <em>this notation</em> as written.';
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockImplementation(input => Promise.resolve(
+        new URL(String(input)).pathname.endsWith('/summary')
+            ? Response.json({ count: 0, average: null })
+            : Response.json({ id: 9, title: 'Literal text', description, img: 'data:text/plain,cover' })
+    )));
+    const { container } = render(location('/checkout/9'));
+    expect(await screen.findByText(description)).toBeVisible();
+    expect(container.querySelector('em')).toBeNull();
+    expect(screen.queryByRole('img')).not.toBeInTheDocument();
+});
+
+it('refreshes the shelf after return and renders history for the current session', async () => {
+    let returned = false;
+    const user = userEvent.setup();
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockImplementation((input, options) => {
+        const path = new URL(String(input)).pathname;
+        if (options?.method === 'PUT') {
+            expect(path).toBe('/api/books/secure/return');
+            returned = true;
+            return Promise.resolve(new Response(null, { status: 200 }));
+        }
+        if (path.endsWith('/mine')) {
+            return Promise.resolve(hal('histories', [{
+                id: 1, title: 'Shelf fixture', checkoutDate: '2026-11-01', returnedDate: '2026-11-03'
+            }]));
+        }
+        return Promise.resolve(Response.json(returned ? [] : [{
+            book: { id: 9, title: 'Shelf fixture' }, dueDate: '2026-11-07', daysLeft: 4
+        }]));
+    }));
+    render(location('/shelf', session('shelf-reader')));
+    expect(await screen.findByRole('heading', { name: 'Shelf fixture' })).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Return book' }));
+    expect(await screen.findByText('You have no active loans.', { exact: false })).toBeVisible();
+    await user.click(screen.getByRole('link', { name: 'Borrowing history' }));
+    expect(await screen.findByRole('heading', { name: 'Shelf fixture' })).toBeVisible();
+    expect(screen.getByText('2026-11-03')).toHaveAttribute('datetime', '2026-11-03');
+});
