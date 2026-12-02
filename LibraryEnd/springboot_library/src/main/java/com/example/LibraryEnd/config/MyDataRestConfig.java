@@ -1,8 +1,6 @@
 package com.example.LibraryEnd.config;
 
 import com.example.LibraryEnd.entity.Book;
-import com.example.LibraryEnd.entity.Message;
-import com.example.LibraryEnd.entity.Review;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.data.rest.core.config.RepositoryRestConfiguration;
 import org.springframework.data.rest.webmvc.config.RepositoryRestConfigurer;
@@ -12,40 +10,15 @@ import org.springframework.web.servlet.config.annotation.CorsRegistry;
 @Configuration
 public class MyDataRestConfig implements RepositoryRestConfigurer {
 
-    private final String theAllowedOrigins = "https://localhost:3000";
-
     @Override
-    public void configureRepositoryRestConfiguration(RepositoryRestConfiguration config,
-                                                     CorsRegistry cors) {
-        HttpMethod[] theUnsupportedActions = {
-                HttpMethod.POST,
-                HttpMethod.PATCH,
-                HttpMethod.DELETE,
-                HttpMethod.PUT};
-
+    public void configureRepositoryRestConfiguration(RepositoryRestConfiguration config, CorsRegistry cors) {
+        config.disableDefaultExposure();
+        config.setMaxPageSize(50);
         config.exposeIdsFor(Book.class);
-        config.exposeIdsFor(Review.class);
-        config.exposeIdsFor(Message.class);
-
-        disableHttpMethods(Book.class, config, theUnsupportedActions);
-        disableHttpMethods(Review.class, config, theUnsupportedActions);
-        disableHttpMethods(Message.class, config, theUnsupportedActions);
-
-        /* Configure CORS Mapping */
-        cors.addMapping(config.getBasePath() + "/**")
-                .allowedOrigins(theAllowedOrigins)
-                .allowedMethods("GET", "POST", "PUT", "DELETE")  // İzin verilen HTTP metodlarını güncelle
-                .allowCredentials(true);  // Gerekirse kullanıcı kimliği bilgisini de gönder
-    }
-
-    private void disableHttpMethods(Class theClass,
-                                    RepositoryRestConfiguration config,
-                                    HttpMethod[] theUnsupportedActions) {
+        HttpMethod[] writes = {HttpMethod.POST, HttpMethod.PUT, HttpMethod.PATCH, HttpMethod.DELETE};
         config.getExposureConfiguration()
-                .forDomainType(theClass)
-                .withItemExposure((metdata, httpMethods) ->
-                        httpMethods.disable(theUnsupportedActions))
-                .withCollectionExposure((metdata, httpMethods) ->
-                        httpMethods.disable(theUnsupportedActions));
+                .forDomainType(Book.class)
+                .withItemExposure((metadata, methods) -> methods.disable(writes))
+                .withCollectionExposure((metadata, methods) -> methods.disable(writes));
     }
 }

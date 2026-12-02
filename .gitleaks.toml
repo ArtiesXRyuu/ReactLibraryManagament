@@ -1,0 +1,9 @@
+[extend]
+useDefault = true
+
+[[rules]]
+id = "library-literal-datasource-password"
+description = "Literal database password in the Spring configuration"
+path = '''(?:^|/)application\.properties$'''
+regex = '''(?im)^\s*spring\.datasource\.password\s*=\s*([^\s$\r\n][^\r\n]*)'''
+secretGroup = 1

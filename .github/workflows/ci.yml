@@ -1,0 +1,127 @@
+name: Verify library
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: library-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+          cache-dependency-path: LibraryEnd/springboot_library/pom.xml
+      - name: MySQL integration tests, coverage and executable JAR
+        run: bash LibraryEnd/springboot_library/scripts/verify-backend.sh
+      - name: Scan the backend dependency SBOM
+        run: bash scripts/scan-supply-chain.sh dependencies
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: always()
+        with:
+          name: backend-verification
+          path: |
+            LibraryEnd/springboot_library/target/surefire-reports/*.xml
+            LibraryEnd/springboot_library/target/site/jacoco/
+            LibraryEnd/springboot_library/target/library-backend.jar
+            LibraryEnd/springboot_library/target/classes/META-INF/sbom/application.cdx.json
+            security-scan-output/maven-vulnerabilities.json
+
+  frontend-and-containers:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend_1/package-lock.json
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install, typecheck, measure coverage and build the frontend
+        working-directory: frontend_1
+        run: |
+          npm ci --no-audit
+          npm run typecheck
+          npm run test:coverage
+          npm run build
+      - name: Generate frontend SBOM and audit dependencies
+        working-directory: frontend_1
+        run: |
+          mkdir -p ../security-scan-output
+          npm sbom --sbom-format=cyclonedx --omit=dev > ../security-scan-output/frontend.cdx.json
+          npm audit --json --audit-level=high > ../security-scan-output/npm-audit.json
+      - name: Install Chromium and the NSS certificate tool
+        working-directory: frontend_1
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libnss3-tools
+          npx --no-install playwright install --with-deps chromium
+      - name: Build images and run fullstack E2E on Compose
+        run: bash scripts/verify-compose.sh
+      - name: Scan runtime images
+        run: bash scripts/scan-supply-chain.sh images e2e
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: always()
+        with:
+          name: frontend-and-container-verification
+          path: |
+            frontend_1/coverage/
+            frontend_1/test-results/e2e.xml
+            frontend_1/dist/
+            security-scan-output/*.json
+            security-scan-output/trivy-version.txt
+
+  source-security:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check workflows and scan current source and history
+        shell: bash
+        run: |
+          docker run --rm --user 0:0 --network none -v "$PWD:/repo:ro" -w /repo \
+            rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 \
+            .github/workflows/ci.yml .github/workflows/release-artifacts.yml
+          git diff --check HEAD^ HEAD
+          result=0
+          bash scripts/scan-source.sh || result=$?
+          if [[ $result == 17 ]]; then
+            echo "::warning::Full-history secret findings require operator review. The current source gate passed."
+          elif [[ $result != 0 ]]; then
+            exit "$result"
+          fi
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: always()
+        with:
+          name: redacted-secret-reports
+          path: security-scan-output/gitleaks-*.json

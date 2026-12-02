@@ -1,13 +1,7 @@
 import BookModel from "./BookModel";
 
-class ShelfCurrentLoans {
+export default interface ShelfCurrentLoans {
     book: BookModel;
     daysLeft: number;
-
-    constructor(book: BookModel, daysLeft: number) {
-        this.book = book;
-        this.daysLeft = daysLeft;
-    }
+    dueDate: string;
 }
-
-export default ShelfCurrentLoans;

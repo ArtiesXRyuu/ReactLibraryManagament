@@ -1,14 +1,15 @@
 package com.example.LibraryEnd.requestmodels;
-import lombok.Data;
 
-import java.util.Optional;
+import java.math.BigDecimal;
 
-@Data
-public class ReviewRequest {
+import jakarta.validation.constraints.DecimalMax;
+import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Digits;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.Size;
 
-    private double rating;
-
-    private Long bookId;
-
-    private Optional<String> reviewDescription;
-}
+public record ReviewRequest(
+        @NotNull @DecimalMin("0") @DecimalMax("5") @Digits(integer = 1, fraction = 2) BigDecimal rating,
+        @NotNull @Positive Long bookId,
+        @Size(max = 4000) String reviewDescription) {}

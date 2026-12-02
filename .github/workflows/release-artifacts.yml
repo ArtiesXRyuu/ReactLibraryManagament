@@ -1,0 +1,72 @@
+name: Prepare release artifacts
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version in X.Y.Z or X.Y.Z-rc.N format
+        required: true
+        default: '1.0.0-rc.1'
+        type: string
+      credential_reviewed:
+        description: Historical credential mitigation has been verified
+        required: true
+        type: boolean
+      redistribution_approved:
+        description: The owner has approved redistribution and reviewed component notices
+        required: true
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      VERSION: ${{ inputs.version }}
+      CREDENTIAL_REVIEWED: ${{ inputs.credential_reviewed }}
+      REDISTRIBUTION_APPROVED: ${{ inputs.redistribution_approved }}
+      VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
+      VITE_OIDC_ISSUER: ${{ vars.VITE_OIDC_ISSUER }}
+      VITE_OIDC_CLIENT_ID: ${{ vars.VITE_OIDC_CLIENT_ID }}
+      VITE_OIDC_AUDIENCE: ${{ vars.VITE_OIDC_AUDIENCE }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Verify the version and release prerequisites
+        shell: bash
+        run: |
+          python3 scripts/release-manifest.py "$VERSION"
+          [[ "$CREDENTIAL_REVIEWED" == true && "$REDISTRIBUTION_APPROVED" == true ]]
+      - name: Build local release images
+        shell: bash
+        run: |
+          docker build -t "library-backend:$VERSION" LibraryEnd/springboot_library
+          docker build -t "library-frontend:$VERSION" \
+            --build-arg VITE_API_BASE_URL --build-arg VITE_OIDC_ISSUER \
+            --build-arg VITE_OIDC_CLIENT_ID --build-arg VITE_OIDC_AUDIENCE frontend_1
+          docker build -t "library-mysql:$VERSION" mysql
+      - name: Generate image SBOMs and check security
+        run: bash scripts/scan-supply-chain.sh images "$VERSION"
+      - name: Package and checksum images
+        shell: bash
+        run: |
+          mkdir -p release
+          docker save "library-backend:$VERSION" "library-frontend:$VERSION" "library-mysql:$VERSION" \
+            | gzip -n > "release/library-$VERSION-images.tar.gz"
+          cp security-scan-output/{backend,frontend,mysql}-image.cdx.json release/
+          python3 scripts/release-manifest.py "$VERSION" --artifacts release --purpose release-artifact
+          (cd release && sha256sum -c SHA256SUMS)
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: library-${{ inputs.version }}
+          path: release/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: always()
+        with:
+          name: release-security-reports
+          path: security-scan-output/

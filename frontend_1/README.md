@@ -1,46 +1,23 @@
-# Getting Started with Create React App
+# Demo Library frontend
 
-This project was bootstrapped with [Create React App](https://github.com/facebook/create-react-app).
+Use Node.js 22.13 or later on the 22.x line, or Node.js 24.x, with npm 10 or later. Install from the committed lockfile.
 
-## Available Scripts
+```sh
+npm ci
+npm start
+npm run typecheck
+npm test
+npm run build
+```
 
-In the project directory, you can run:
+Vite serves the application on localhost port 5173 by default. The production bundle is in `dist/`. Serve that directory over HTTPS, route browser page URLs to `index.html`, and route `/api/**` to the backend before applying the page fallback.
 
-### `npm start`
+## Environment configuration
 
-Runs the app in the development mode.\
-Open [http://localhost:3000](http://localhost:3000) to view it in the browser.
+Copy `.env.example` to `.env.local` and set the applicable public values. Vite reads them at build time. Supply `VITE_API_BASE_URL` only when the API uses a separate HTTPS origin. Set the backend's `LIBRARY_SECURITY_ALLOWED_ORIGINS` to the exact frontend origin for a cross-origin deployment.
 
-The page will reload if you make edits.\
-You will also see any lint errors in the console.
+Set `VITE_OIDC_ISSUER`, `VITE_OIDC_CLIENT_ID`, and `VITE_OIDC_AUDIENCE` to the approved Auth0 issuer origin, SPA client ID, and custom API identifier. Register the exact `/login/callback` URL, the application origin for logout, and the exact web origin at Auth0. Keep the frontend issuer and audience aligned with the backend contract, including the issuer's advertised trailing slash in the backend setting. The browser bundle uses public values only.
 
-### `npm test`
+For local authenticated development, set `LIBRARY_DEV_TLS_CERT` and `LIBRARY_DEV_TLS_KEY` to local files trusted by the browser and use an HTTPS API. An unconfigured localhost HTTP preview can browse a same-origin catalog. It offers no sign-in and sends no bearer credentials.
 
-Launches the test runner in the interactive watch mode.\
-See the section about [running tests](https://facebook.github.io/create-react-app/docs/running-tests) for more information.
-
-### `npm run build`
-
-Builds the app for production to the `build` folder.\
-It correctly bundles React in production mode and optimizes the build for the best performance.
-
-The build is minified and the filenames include the hashes.\
-Your app is ready to be deployed!
-
-See the section about [deployment](https://facebook.github.io/create-react-app/docs/deployment) for more information.
-
-### `npm run eject`
-
-**Note: this is a one-way operation. Once you `eject`, you can’t go back!**
-
-If you aren’t satisfied with the build tool and configuration choices, you can `eject` at any time. This command will remove the single build dependency from your project.
-
-Instead, it will copy all the configuration files and the transitive dependencies (webpack, Babel, ESLint, etc) right into your project so you have full control over them. All of the commands except `eject` will still work, but they will point to the copied scripts so you can tweak them. At this point you’re on your own.
-
-You don’t have to ever use `eject`. The curated feature set is suitable for small and middle deployments, and you shouldn’t feel obligated to use this feature. However we understand that this tool wouldn’t be useful if you couldn’t customize it when you are ready for it.
-
-## Learn More
-
-You can learn more in the [Create React App documentation](https://facebook.github.io/create-react-app/docs/getting-started).
-
-To learn React, check out the [React documentation](https://reactjs.org/).
+See the [application modernization notes](../docs/architecture/application-modernization.md) for API contracts, dependency decisions, and verification.

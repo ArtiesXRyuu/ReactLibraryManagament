@@ -33,11 +33,13 @@ public class Checkout {
 
     @Setter
     @Getter
+    @Convert(converter = IsoDateTextConverter.class)
     @Column(name = "checkout_date")
     private String checkoutDate;
 
     @Getter
     @Setter
+    @Convert(converter = IsoDateTextConverter.class)
     @Column(name = "return_date")
     private String returnDate;
 
