@@ -107,4 +107,8 @@ These views use fictional catalog data in the isolated application.
 
 ## Known limitations and release status
 
-Live Auth0 login and tenant claim issuance have not been run. Historical credential status and redistribution rights need operator confirmation. The project has no selected repository-wide license. The original SQL and assets in Git history require separate review before any source redistribution. The project is a local portfolio candidate with no production or university deployment claim. [Release checklist and provenance](docs/deployment/release-candidate.md) · [Portfolio and CV summaries](docs/project-summary.md)
+Live Auth0 login and tenant claim issuance have not been run. Historical credential status and redistribution rights need operator confirmation. The owner has selected MIT for independently authored materials only; historical and third-party rights remain unresolved. The original SQL and assets in Git history require separate review before any source redistribution. The project is a local portfolio candidate with no production or university deployment claim. [Release checklist and provenance](docs/deployment/release-candidate.md) · [Portfolio and CV summaries](docs/project-summary.md)
+
+## License
+
+[MIT License](LICENSE). Independently authored application code and original documentation only. Excluded: historical academic source with unresolved rights, legacy SQL/data (including historical scripts under mysql/ and the original schema migration), historical assets, unverified media and third-party components. Prior Git history is not retroactively relicensed. Historical credential and redistribution issues must be resolved before public redistribution. See [license scope](LICENSE-SCOPE.md). All third-party terms remain applicable.
