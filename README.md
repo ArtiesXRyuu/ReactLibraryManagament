@@ -1,6 +1,6 @@
 # Demo Library
 
-A fullstack library management portfolio project. It started as a university software project and was modernized to demonstrate transactional inventory, access control, schema evolution, and reproducible Linux verification.
+A full-stack library management application based on a university software project, with transactional lending and inventory, access control, database migrations, and reproducible Linux verification.
 
 **Release candidate `v1.0.0-rc.1`.** The local application and automated checks are verified. Public distribution and production activation require the credential, licensing, and live identity checks in the [release checklist](docs/deployment/release-candidate.md).
 
@@ -85,7 +85,7 @@ bash scripts/scan-supply-chain.sh images e2e
 bash scripts/scan-source.sh
 ```
 
-Local results were **100 backend, 24 frontend, and 4 fullstack browser tests**. Backend line coverage was **88.83%**, and frontend line coverage was **69.01%**. The verified database transfer restored V5 data from a fresh MySQL 8.0.46 source into a separate 8.4 schema. CI enforces coverage floors and scans artifacts. The manual release workflow checks version consistency and creates a manifest and checksums. Hosted GitHub Actions remain unexecuted. [Coverage and commands](docs/testing/test-and-security-verification.md) · [CI diagram](docs/deployment/docker-and-ci.md#automation)
+Local results were **100 backend, 24 frontend, and 4 fullstack browser tests**. Backend line coverage was **88.83%**, and frontend line coverage was **69.01%**. The verified database transfer restored V5 data from a fresh MySQL 8.0.46 source into a separate 8.4 schema. CI enforces coverage floors and scans artifacts. The manual release workflow checks version consistency and creates a manifest and checksums. Hosted CI subsequently ran at `c33bb04f45d9c63397624b494fe1ddc4fc8b60fb`; its source-security job passed, while backend dependency-scan cleanup and runtime image security checks failed. See [hosted run 46950683791](https://github.com/ArtiesXRyuu/ReactLibraryManagament/actions/runs/46950683791). The local results above describe the earlier verification environment. [Coverage and commands](docs/testing/test-and-security-verification.md) · [CI diagram](docs/deployment/docker-and-ci.md#automation)
 
 The hardened database image passes the gate of zero HIGH or CRITICAL matches with published fixes in the recorded snapshot. Advisory matches and the scan method are recorded in the [MySQL image audit](docs/security/mysql-image-audit.md). The current source secret scan is clean. Redacted Git-history findings include a historical database password and a separate public OAuth client identifier.
 

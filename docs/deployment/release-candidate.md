@@ -8,15 +8,15 @@ The application originated as a university project and was recovered and moderni
 | --- | --- |
 | Local runtime, regression, and image policy | Verified with the final local tools and observed scan dataset. |
 | Historical datasource credential | A redacted scan confirmed a literal password in the original history. Determine whether it is active or reused. Rotate or revoke it, update affected systems, and verify the old credential is unusable if applicable. Keep the actual value out of reports. |
-| Redistribution and asset provenance | Pending owner approval. The repository contains no repository-wide license. |
+| Redistribution and asset provenance | MIT approved on 2026-12-02 for independently authored code and original documentation only; historical and third-party rights remain unresolved. See [license scope](../../LICENSE-SCOPE.md). |
 | Live Auth0 | NOT RUN. Complete the tenant checklist with authorized accounts before using the system with real identities. |
-| Hosted CI, publishing and deployment | NOT RUN. Review the intended revision in hosted CI and complete the credential and distribution checks before approval. |
+| Hosted CI, publishing and deployment | Hosted [run 46950683791](https://github.com/ArtiesXRyuu/ReactLibraryManagament/actions/runs/46950683791) failed at the backend dependency-scan cleanup and runtime image security steps; source-security passed. Publishing and deployment remain unapproved. |
 
 ## Licensing and provenance
 
 Git preserves the original academic source and SQL. The legacy SQL is provenance material and may contain historical identifiers and cover bytes with unverified rights. It is excluded from image build contexts, automatic seeding, and upload packages. The former frontend images had no verified licensing record. They were removed from the current checkout and the home view uses an original CSS illustration. Git still records the earlier assets and SQL.
 
-New screenshots come from the isolated application with fictional titles and accounts. The root repository and application code have no owner-selected license. License strings and notices in the component SBOMs describe those components and do not grant a license for the whole repository. Review dependency and image notices, including MySQL and its separately licensed runtime components, and obtain authorization before redistributing any files. The image carries notices for the rebuilt gosu components.
+New screenshots come from the isolated application with fictional titles and accounts. The owner selected MIT on 2026-12-02 for independently authored application code and original documentation. [License scope](../../LICENSE-SCOPE.md) excludes historical material with unresolved rights and third-party components. Component SBOM notices do not extend this grant. Review dependency and image notices, including MySQL and its separately licensed runtime components, and obtain authorization before redistributing any files. The image carries notices for the rebuilt gosu components.
 
 ## Artifact preparation
 

@@ -69,6 +69,10 @@ The previously tested unprivileged Nginx base returned 97 matches including 26 h
 | Container audit | The backend had four matches, the frontend one, and MySQL three. All three images sustained the gate of zero HIGH or CRITICAL matches with a published fix. |
 | Maven and npm dependency audit | Neither audit returned a match in the datasets used. |
 | Gitleaks | Current source passed. Full history returned exit 17 and three redacted findings. They identify the historical credential, a public OAuth client identifier, and a former synthetic bearer fixture. |
-| Workflow lint and version check | Local verification passed. Hosted GitHub Actions and live Auth0 are NOT RUN. |
+| Workflow lint and version check | Local verification passed. Hosted GitHub Actions had not run at this local checkpoint; live Auth0 remains NOT RUN. |
 
 The release candidate adds two focused tests for issuer configuration and discovery failure. The existing behavioral checks and thresholds are preserved. The [image audit](../security/mysql-image-audit.md) records the final MySQL provenance and advisories, and the [release checklist](../deployment/release-candidate.md) records pending external verification.
+
+## Subsequent hosted verification
+
+[Run 46950683791](https://github.com/ArtiesXRyuu/ReactLibraryManagament/actions/runs/46950683791) at commit `c33bb04f45d9c63397624b494fe1ddc4fc8b60fb` completed on 2026-12-02. Source security passed. The backend dependency scan reported zero advisories but its cleanup failed with permission errors on the Trivy cache. Runtime image scanning failed the existing policy: backend 9, frontend 7, and MySQL 9 HIGH/CRITICAL matches with a published fix were reported. These results are specific to that hosted scan dataset and revision; they do not replace the earlier local results or certify a later revision.
