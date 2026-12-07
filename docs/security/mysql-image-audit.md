@@ -36,4 +36,4 @@ Three matches remain visible in the report. The gate passes for this snapshot.
 
 Trivy 0.76.2 used the November 30, 2026 vulnerability database. The final report includes advisory IDs, severities, fixed versions and package paths. The local paths are `security-scan-output/mysql-80-baseline.json` and `security-scan-output/mysql-image-audit.json`. Scanner data includes Oracle Linux OVAL, GitHub advisories and the Go vulnerability database. [Verification commands and coverage](../testing/test-and-security-verification.md)
 
-The previous TESTOPS-20 image failure is resolved for the tested image. Historical credentials, licensing approval, and live Auth0 are separate release gates. [Release checklist](../deployment/release-candidate.md)
+The previous TESTOPS-20 image failure was resolved for the tested snapshot. Subsequent hosted run 47732270020 reported nine HIGH/CRITICAL findings with fixes in the MySQL image. The package update is subject to a fresh scan; the gate remains unchanged. Historical credentials, licensing approval, and live Auth0 are separate release gates. [Release checklist](../deployment/release-candidate.md)
