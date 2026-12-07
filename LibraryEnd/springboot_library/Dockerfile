@@ -8,6 +8,7 @@ RUN --mount=type=cache,target=/root/.m2 sh mvnw -B -ntp -DskipTests package && \
     cp target/library-backend.jar /app.jar
 
 FROM eclipse-temurin:21-jre-alpine@sha256:5d7689f47d670aca766b9503a70bccc2d73b4eb9221ae8f714ae958313c4ce70
+RUN apk upgrade --no-cache
 RUN addgroup -S -g 10001 library && adduser -S -D -H -u 10001 -G library library
 WORKDIR /app
 COPY --from=build --chown=10001:10001 /app.jar /app/library.jar
