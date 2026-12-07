@@ -13,6 +13,7 @@ ARG VITE_OIDC_AUDIENCE
 RUN npm run build && node docker/configure.mjs
 
 FROM nginx:1.30-alpine-slim@sha256:e9eaa7298465eab06d618c51556fdcf3fb5061f9ff40bd28ee898fbd7ee7f900
+RUN apk upgrade --no-cache
 COPY --chmod=0644 docker/nginx-main.conf /etc/nginx/nginx.conf
 COPY --from=build --chmod=0644 /build/docker/default.conf /etc/nginx/conf.d/default.conf
 COPY --from=build --chown=101:101 /build/dist /usr/share/nginx/html

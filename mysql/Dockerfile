@@ -16,6 +16,7 @@ RUN tar -xzf /tmp/gosu.tar.gz --strip-components=1 && \
 FROM mysql:8.4.13.1@sha256:8c233bad33d520a7aae1c1e619c3a9775f4a1ba2d463d692fada04ec7f40be00
 # MySQL Shell is a separate administrative client. The server, classic clients,
 # and upstream entrypoint remain available for initialization and backup.
+RUN microdnf update -y sqlite-libs && microdnf clean all
 RUN rpm -e mysql-shell && rm -rf /usr/lib/mysqlsh && ! command -v mysqlsh
 COPY --from=build-gosu /out/gosu /usr/local/bin/gosu
 COPY --from=build-gosu /src/gosu/LICENSE /usr/share/licenses/gosu/LICENSE

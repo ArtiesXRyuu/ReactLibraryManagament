@@ -16,7 +16,7 @@ if [[ -n ${LIBRARY_TRIVY_CA_BUNDLE:-} ]]; then
 fi
 
 trivy() {
-    docker run --rm "${trust[@]}" -v "$cache:/cache" -v "$work:/input:ro" \
+    docker run --rm --user "$(id -u):$(id -g)" "${trust[@]}" -v "$cache:/cache" -v "$work:/input:ro" \
         -v "$report:/report" "$scanner" --cache-dir /cache "$@"
 }
 

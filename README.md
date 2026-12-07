@@ -67,7 +67,7 @@ For authenticated use, terminate HTTPS at a trusted edge and register the exact 
 | --- | --- |
 | `LibraryEnd/springboot_library/` | Spring API, immutable Flyway migrations, verified JAR and MySQL test harness |
 | `frontend_1/` | React SPA, Vitest tests, Playwright suite and temporary OIDC fixture |
-| `mysql/` | Pinned hardened MySQL image recipe and historical SQL kept for provenance |
+| `mysql/` | Pinned hardened MySQL image recipe and legacy schema required by migration tests |
 | `scripts/` and `.github/workflows/` | Isolated Compose verification, security checks, CI and release preparation |
 | `docs/` | Architecture, migration, security, deployment and verification guides |
 
@@ -87,7 +87,7 @@ bash scripts/scan-source.sh
 
 Local results were **100 backend, 24 frontend, and 4 fullstack browser tests**. Backend line coverage was **88.83%**, and frontend line coverage was **69.01%**. The verified database transfer restored V5 data from a fresh MySQL 8.0.46 source into a separate 8.4 schema. CI enforces coverage floors and scans artifacts. The manual release workflow checks version consistency and creates a manifest and checksums. Hosted CI subsequently ran at `c33bb04f45d9c63397624b494fe1ddc4fc8b60fb`; its source-security job passed, while backend dependency-scan cleanup and runtime image security checks failed. See [hosted run 46950683791](https://github.com/ArtiesXRyuu/ReactLibraryManagament/actions/runs/46950683791). The local results above describe the earlier verification environment. [Coverage and commands](docs/testing/test-and-security-verification.md) · [CI diagram](docs/deployment/docker-and-ci.md#automation)
 
-The hardened database image passes the gate of zero HIGH or CRITICAL matches with published fixes in the recorded snapshot. Advisory matches and the scan method are recorded in the [MySQL image audit](docs/security/mysql-image-audit.md). The current source secret scan is clean. Redacted Git-history findings include a historical database password and a separate public OAuth client identifier.
+The earlier local hardened database image passed the gate; subsequent [hosted run 47732270020](https://github.com/ArtiesXRyuu/ReactLibraryManagament/actions/runs/47732270020) failed the image security gate. Package updates require fresh verification. Advisory matches and the scan method are recorded in the [MySQL image audit](docs/security/mysql-image-audit.md). The current source secret scan is clean. Redacted Git-history findings include a historical database password and a separate public OAuth client identifier.
 
 ## Screenshots
 
@@ -107,7 +107,7 @@ These views use fictional catalog data in the isolated application.
 
 ## Known limitations and release status
 
-Live Auth0 login and tenant claim issuance have not been run. Historical credential status and redistribution rights need operator confirmation. The owner has selected MIT for independently authored materials only; historical and third-party rights remain unresolved. The original SQL and assets in Git history require separate review before any source redistribution. The project is a local portfolio candidate with no production or university deployment claim. [Release checklist and provenance](docs/deployment/release-candidate.md) · [Portfolio and CV summaries](docs/project-summary.md)
+Live Auth0 login and tenant claim issuance have not been run. Historical credential status and redistribution rights need operator confirmation. The owner has selected MIT for independently authored materials only; historical and third-party rights remain unresolved. Unused legacy book seed scripts are removed from the current tree; the legacy schema is retained for migration verification. The original SQL and assets in Git history require separate rights review. The project is a local portfolio candidate with no production or university deployment claim. [Release checklist and provenance](docs/deployment/release-candidate.md) · [Portfolio and CV summaries](docs/project-summary.md)
 
 ## License
 
